@@ -232,5 +232,6 @@
   "loot_filter_test_hint": "Filtrenizin gösterip gizlediğini görmek için Path of Exile 2'den kopyalanan bir eşyayı (Ctrl+C) yapıştırın.",
   "loot_filter_test_run": "Eşyayı test et",
   "loot_filter_test_jump": "Eşleşen kademeyi aç",
-  "loot_filter_test_no_match": "Eşleşen kural yok (oyun varsayılanı: Göster)."
+  "loot_filter_test_no_match": "Eşleşen kural yok (oyun varsayılanı: Göster).",
+  "loot_filter_test_area_level": "Bölge seviyesi (boş = eşya seviyesi)"
 }

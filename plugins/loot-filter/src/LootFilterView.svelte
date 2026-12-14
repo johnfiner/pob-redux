@@ -32,6 +32,7 @@
   let rareQuery = $state("");
   let rareOnlyChanged = $state(false);
   let testInput = $state("");
+  let testAreaLevel = $state<number | null>(null);
   let testResult = $state<TestResult | null>(null);
   let list = $state<HTMLDivElement>();
   let inspector = $state<HTMLElement>();
@@ -80,6 +81,14 @@
     ["keep_runes", m.loot_filter_ssf_runes],
     ["keep_salvageable", m.loot_filter_ssf_salvageable],
     ["keep_league_mats", m.loot_filter_ssf_league_mats],
+  ];
+  const areaPresets: [number | null, string][] = [
+    [null, "Auto"],
+    [30, "Campaign 30"],
+    [60, "Campaign 60"],
+    [65, "Endgame 65"],
+    [75, "Waystone 75"],
+    [82, "T15+ 82"],
   ];
   const endgameFlags: [keyof Omit<EndgameFit, "enabled">, () => string][] = [
     ["prioritize_selected", m.loot_filter_ep_prioritize],
@@ -382,7 +391,10 @@
     error = "";
     try {
       await flushLooks();
-      testResult = await host.invoke<TestResult>("loot_filter_test", { item: testInput });
+      testResult = await host.invoke<TestResult>("loot_filter_test", {
+        item: testInput,
+        areaLevel: testAreaLevel,
+      });
     } catch (cause) {
       error = String(cause);
     } finally {
@@ -704,9 +716,40 @@
         {:else if sectionId === "test"}
           <div class="rule-list">
             <p class="hint">{m.loot_filter_test_hint()}</p>
+            <div class="test-area-row">
+              <label class="hint test-area-label">
+                {m.loot_filter_test_area_level()}
+                <input
+                  class="input test-area-num"
+                  type="number"
+                  min="1"
+                  max="84"
+                  placeholder="Auto"
+                  value={testAreaLevel ?? ""}
+                  disabled={busy}
+                  oninput={(event) => {
+                    const v = event.currentTarget.value.trim();
+                    testAreaLevel = v === "" ? null : Math.max(1, Math.min(84, Number(v)));
+                  }}
+                />
+              </label>
+              <div class="chips">
+                {#each areaPresets as [lvl, label]}
+                  <button
+                    class="btn sm"
+                    class:active={testAreaLevel === lvl}
+                    aria-pressed={testAreaLevel === lvl}
+                    disabled={busy}
+                    onclick={() => testAreaLevel = lvl}
+                  >
+                    {label}
+                  </button>
+                {/each}
+              </div>
+            </div>
             <textarea
               class="input test-input"
-              rows="8"
+              rows="14"
               bind:value={testInput}
               placeholder={"Item Class: Staves\nRarity: Rare\nRoaring Staff\n--------\nItem Level: 66"}
               disabled={busy}
@@ -744,6 +787,7 @@
                     testResult.parsed.rarity,
                     testResult.parsed.base_type,
                     testResult.parsed.item_level ? `ilvl ${testResult.parsed.item_level}` : "",
+                    `Area ${testResult.parsed.area_level}`,
                   ].filter(Boolean).join(" · ")}
                 </p>
               </div>
@@ -1454,8 +1498,25 @@
     gap: 2px;
     min-width: 0;
   }
+  .test-area-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .test-area-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .test-area-num {
+    width: 72px;
+  }
   .test-input {
     width: 100%;
+    min-height: 240px;
+    resize: vertical;
     font-family: monospace;
   }
   .test-card {

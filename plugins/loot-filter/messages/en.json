@@ -232,5 +232,6 @@
   "loot_filter_test_hint": "Paste an item copied from Path of Exile 2 (Ctrl+C) to see whether your filter shows or hides it.",
   "loot_filter_test_run": "Test item",
   "loot_filter_test_jump": "Open matched tier",
-  "loot_filter_test_no_match": "No rule matched (game default: Show)."
+  "loot_filter_test_no_match": "No rule matched (game default: Show).",
+  "loot_filter_test_area_level": "Area level (blank = use item level)"
 }
