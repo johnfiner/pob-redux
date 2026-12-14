@@ -290,8 +290,25 @@
   }
 
   function enableFit(enabled: boolean) {
-    if (!fit) return;
-    void update({ build_fit: { ...fit, enabled } });
+    if (!data || !fit) return;
+    const current = data.settings.endgame_fit;
+    const allOff = !current.prioritize_selected && !current.highlight_weapons && !current.show_any_t4_t5
+      && !current.show_best_other_classes && !current.hide_crafting_below_82 && !current.only_best_basetypes
+      && !current.hide_untiered_rares && !current.hide_untiered_magics;
+    const endgame_fit: EndgameFit = enabled && allOff
+      ? {
+        enabled: true,
+        prioritize_selected: true,
+        highlight_weapons: true,
+        show_any_t4_t5: true,
+        show_best_other_classes: false,
+        hide_crafting_below_82: false,
+        only_best_basetypes: false,
+        hide_untiered_rares: false,
+        hide_untiered_magics: false,
+      }
+      : { ...current, enabled };
+    void update({ build_fit: { ...fit, enabled }, endgame_fit });
   }
 
   function useBuildTypes() {

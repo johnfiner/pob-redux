@@ -420,12 +420,29 @@
         {#each chat.turns as turn, i}
           {#if speakers.has(i)}{@render who(speakers.get(i)!)}{/if}
           {#if turn.kind === "user"}
-            <button
-              class="turn user"
-              onclick={() => chat.rewindTo(i)}
-              disabled={chat.busy}
-              title={m.chat_edit_resend()}
-            >{#if turn.spoken}<span class="spoken" title={m.chat_spoken()}><Icon name="microphone" size={11} /></span>{/if}{turn.text}</button>
+            <div class="turn user">
+              <div class="botacts">
+                <button
+                  class="copy"
+                  class:done={copied === i}
+                  onclick={() => copyText(i, turn.text)}
+                  title={copied === i ? m.common_copied() : m.chat_copy_reply()}
+                  aria-label={m.chat_copy_reply()}
+                >
+                  <Icon name={copied === i ? "check" : "copy"} size={13} />
+                </button>
+                <button
+                  class="copy"
+                  onclick={() => chat.rewindTo(i)}
+                  disabled={chat.busy}
+                  title={m.chat_edit_resend()}
+                  aria-label={m.chat_edit_resend()}
+                >
+                  <Icon name="pencil" size={12} />
+                </button>
+              </div>
+              {#if turn.spoken}<span class="spoken" title={m.chat_spoken()}><Icon name="microphone" size={11} /></span>{/if}{turn.text}
+            </div>
           {:else if turn.kind === "assistant"}
             <div class="botwrap">
               <div class="turn bot">
@@ -804,7 +821,6 @@
     white-space: pre-wrap;
     word-break: break-word;
   }
-  /* A button so it is reachable by keyboard, styled as the message bubble. */
   .user {
     align-self: flex-end;
     max-width: 85%;
@@ -816,13 +832,10 @@
     font: inherit;
     color: var(--fg-0);
     text-align: left;
-    cursor: var(--cursor-pointer, pointer);
+    user-select: text;
   }
   .user:first-child {
     margin-top: 0;
-  }
-  .user:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--bg-active), var(--fg-0) 7%);
   }
   .who {
     display: flex;
@@ -831,13 +844,6 @@
     margin: 2px 0 -4px;
     color: var(--fg-2);
     font-size: var(--fs-xs);
-  }
-  .user:focus-visible {
-    border-color: var(--focus);
-    outline: none;
-  }
-  .user:disabled {
-    cursor: var(--cursor-arrow, default);
   }
   .failed {
     display: flex;
@@ -884,6 +890,7 @@
     transition: opacity 90ms linear;
     cursor: var(--cursor-pointer, pointer);
   }
+  .user:hover .copy,
   .botwrap:hover .copy,
   .copy:focus-visible,
   .copy.done {
