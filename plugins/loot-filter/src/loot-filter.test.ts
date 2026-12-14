@@ -55,6 +55,7 @@ describe("loot filter sections and names", () => {
     const tiers = [
       tier({ section: "other", type: "xenotiering" }),
       tier({ type: "currency->omen" }),
+      tier({ type: "specialcurrency->wombgifts" }),
       tier(),
       tier({ section: "other", type: "artifact" }),
       tier({ section: "socketables", type: "sockets->general" }),
@@ -69,6 +70,7 @@ describe("loot filter sections and names", () => {
     assert.equal(sections.at(-1)?.tiers.length, 2);
     assert.equal(sections.reduce((sum, section) => sum + section.tiers.length, 0), tiers.length);
     assert.equal(tierRowLabel(tiers[1], true), "Omens · S");
+    assert.equal(tierRowLabel(tiers[2], true), "Wombgifts · S");
     assert.equal(tierRowLabel(tiers[1], false), "S");
   });
 

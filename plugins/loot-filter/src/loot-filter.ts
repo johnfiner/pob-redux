@@ -105,7 +105,7 @@ export function filterSections(tiers: Tier[]): FilterSection[] {
 
 export function familyLabel(type: string): string {
   const parts = type.split("->");
-  if (parts.length > 1 && ["currency", "gems", "sockets", "jewels", "fragments", "relics", "leveling"].includes(parts[0])) {
+  if (parts.length > 1 && ["currency", "specialcurrency", "gems", "sockets", "jewels", "fragments", "relics", "leveling"].includes(parts[0])) {
     parts.shift();
   }
   return tagLabel(parts.join("->")) || tagLabel(type.split("->")[0]);
@@ -248,6 +248,11 @@ export function tagLabel(tag: string): string {
     wisdom: m.loot_filter_wisdom(),
     wisdomstart: m.loot_filter_wisdom(),
     currency: m.loot_filter_currency(),
+    specialcurrency: m.loot_filter_currency(),
+    wombgifts: m.loot_filter_wombgifts(),
+    special: m.loot_filter_special_gems(),
+    earlyleague: m.loot_filter_early_league(),
+    assassincoins: m.loot_filter_assassin_coins(),
     uniques: m.loot_filter_uniques(),
     unique: m.loot_filter_uniques(),
     waystones: m.loot_filter_waystones(),
@@ -283,6 +288,10 @@ export function tagLabel(tag: string): string {
     bucklers: m.loot_filter_bucklers(),
     onehandmaces: m.loot_filter_onehandmaces(),
     twohandmaces: m.loot_filter_twohandmaces(),
+    onehandswords: m.loot_filter_onehandswords(),
+    twohandswords: m.loot_filter_twohandswords(),
+    daggers: m.loot_filter_daggers(),
+    traps: m.loot_filter_traps(),
     talismans: m.loot_filter_talismans(),
     quarterstaves: m.loot_filter_quarterstaves(),
     quivers: m.loot_filter_quivers(),

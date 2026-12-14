@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-pub const SOURCE_COMMIT: &str = "1fc5b3ab99644388263fc991f832d9fac24a1f5d";
+pub const SOURCE_COMMIT: &str = "a7d16509a938a7d9148b947eedf3ddcef2a0061a";
 pub const STYLES: &[&str] = &["default", "darkmode", "vaal", "aura", "cobalt", "mythic", "zen"];
 pub const COLOURS: &[&str] = &[
     "Red", "Green", "Blue", "Brown", "White", "Yellow", "Cyan", "Grey", "Orange", "Pink", "Purple",
@@ -20,7 +20,7 @@ pub const SHAPES: &[&str] = &[
 ];
 pub const WEAPONS: &[&str] = &[
     "bows", "crossbows", "wands", "foci", "shieldsar", "shieldsarev", "shieldsares", "sceptres", "staves", "spears", "bucklers",
-    "onehandmaces", "twohandmaces", "talismans", "quarterstaves", "quivers",
+    "onehandmaces", "twohandmaces", "onehandswords", "twohandswords", "daggers", "traps", "talismans", "quarterstaves", "quivers",
 ];
 pub const ARMOURS: &[&str] = &["ar", "ev", "es", "arev", "ares", "eves"];
 pub const CLASSES: &[&str] = &[
@@ -509,7 +509,9 @@ fn section_id(group: &str) -> &'static str {
         || group == "currency->splinter" || group.starts_with("currency->splinter->")
     {
         "fragments"
-    } else if group == "currency" || group.starts_with("currency->") {
+    } else if group == "currency" || group.starts_with("currency->")
+        || group == "specialcurrency" || group.starts_with("specialcurrency->")
+    {
         "currency"
     } else if group.starts_with("unique") {
         "uniques"
@@ -590,8 +592,8 @@ pub fn class_fit(class: &str) -> BuildFit {
         "Witch" => (&["wands", "sceptres", "foci"], &["es"]),
         "Monk" => (&["quarterstaves"], &["eves"]),
         "Druid" => (&["talismans", "staves"], &["ares"]),
-        "Duelist" => (&["onehandmaces", "twohandmaces", "spears", "shieldsarev"], &["arev"]),
-        "Shadow" => (&["wands", "quarterstaves", "foci"], &["eves"]),
+        "Duelist" => (&["onehandswords", "twohandswords", "shieldsarev"], &["arev"]),
+        "Shadow" => (&["daggers", "traps"], &["eves"]),
         _ => (&["wands", "staves", "foci"], &["es"]),
     };
     BuildFit {
@@ -660,6 +662,9 @@ pub fn detect(call: impl Fn(&str, Value) -> Result<Value, String>) -> Value {
                 if family == "Shield" && ["ar", "arev", "ares"].contains(&tier) {
                     weapons.remove("shieldsar");
                     weapons.insert(format!("shields{tier}"));
+                } else if family == "Shield" && tier == "ev" {
+                    weapons.remove("shieldsar");
+                    weapons.insert("bucklers".into());
                 }
             }
         }
@@ -682,27 +687,33 @@ pub fn detect(call: impl Fn(&str, Value) -> Result<Value, String>) -> Value {
 }
 
 fn add_weapon(out: &mut BTreeSet<String>, weapon: &str) {
-    let name = weapon.split(':').next().unwrap_or(weapon).to_lowercase().replace([' ', '-'], "");
-    let tier = match name.trim_end_matches('s') {
-        "bow" => "bows",
-        "crossbow" => "crossbows",
-        "wand" => "wands",
-        "focu" | "foci" => "foci",
-        "sceptre" => "sceptres",
-        "staff" | "stave" => "staves",
-        "spear" => "spears",
-        "buckler" => "bucklers",
-        "onehandmace" => "onehandmaces",
-        "twohandmace" => "twohandmaces",
-        "talisman" | "idol" => "talismans",
-        "quarterstaff" | "quarterstave" => "quarterstaves",
-        "quiver" => "quivers",
-        "shield" | "towershield" => "shieldsar",
-        "crestshield" => "shieldsares",
-        "targe" => "shieldsarev",
-        _ => return,
-    };
-    out.insert(tier.into());
+    for part in weapon.split('&') {
+        let name = part.split(':').next().unwrap_or(part).to_lowercase().replace([' ', '-'], "");
+        let tier = match name.trim_end_matches('s') {
+            "bow" => "bows",
+            "crossbow" => "crossbows",
+            "wand" => "wands",
+            "focu" | "foci" => "foci",
+            "sceptre" => "sceptres",
+            "staff" | "stave" => "staves",
+            "spear" => "spears",
+            "buckler" | "parryingshield" => "bucklers",
+            "onehandmace" => "onehandmaces",
+            "twohandmace" => "twohandmaces",
+            "onehandsword" | "sword" | "dualsword" => "onehandswords",
+            "twohandsword" => "twohandswords",
+            "dagger" | "dualdagger" => "daggers",
+            "trap" | "traptool" => "traps",
+            "talisman" | "idol" => "talismans",
+            "quarterstaff" | "quarterstave" => "quarterstaves",
+            "quiver" => "quivers",
+            "shield" | "towershield" | "anyshield" | "armouredshield" => "shieldsar",
+            "crestshield" => "shieldsares",
+            "targe" => "shieldsarev",
+            _ => continue,
+        };
+        out.insert(tier.into());
+    }
 }
 
 static SETTINGS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -1118,6 +1129,7 @@ mod tests {
         let cases = [
             ("currency", "currency"),
             ("currency->catalysts", "currency"),
+            ("specialcurrency->wombgifts", "currency"),
             ("currency->splinter", "fragments"),
             ("uniques", "uniques"),
             ("unique->future", "uniques"),
@@ -1371,6 +1383,16 @@ mod tests {
         assert_eq!(detected["class"], "Warrior");
         assert_eq!(detected["build_fit"]["weapons"], json!(["bows", "quarterstaves", "shieldsares", "spears"]));
         assert_eq!(detected["build_fit"]["armours"], json!(["arev"]));
+        let mut parsed = BTreeSet::new();
+        for w in ["One Hand Sword", "Two Hand Sword", "Dagger & Parrying Shield", "Trap"] {
+            add_weapon(&mut parsed, w);
+        }
+        assert_eq!(
+            parsed.into_iter().collect::<Vec<_>>(),
+            vec!["bucklers", "daggers", "onehandswords", "traps", "twohandswords"],
+        );
+        assert_eq!(class_fit("Duelist").weapons, vec!["onehandswords", "twohandswords", "shieldsarev"]);
+        assert_eq!(class_fit("Shadow").weapons, vec!["daggers", "traps"]);
     }
 
     #[test]

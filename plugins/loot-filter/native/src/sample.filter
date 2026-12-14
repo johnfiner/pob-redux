@@ -77,24 +77,21 @@ Show # %D4 $type->leveling->rare->weapons $tier->crossbows !gear_highlightedsize
 
 Show # %D4 $type->leveling->rare->weapons $tier->shieldsar !gear_highlightedsize
 	Rarity Rare
-	Class == "Shields"
-	BaseType "Tower Shield"
+	Class == "Tower Shields"
 	AreaLevel <= 64
 	SetFontSize 40
 	SetBackgroundColor 20 20 0 255
 
 Show # %D4 $type->leveling->rare->weapons $tier->shieldsarev !gear_highlightedsize
 	Rarity Rare
-	Class == "Shields"
-	BaseType "Targe"
+	Class == "Targes"
 	AreaLevel <= 64
 	SetFontSize 40
 	SetBackgroundColor 20 20 0 255
 
 Show # %D4 $type->leveling->rare->weapons $tier->shieldsares !gear_highlightedsize
 	Rarity Rare
-	Class == "Shields"
-	BaseType "Crest Shield"
+	Class == "Crest Shields"
 	AreaLevel <= 64
 	SetFontSize 40
 	SetBackgroundColor 20 20 0 255
@@ -151,6 +148,34 @@ Show # %D4 $type->leveling->rare->weapons $tier->talismans !gear_highlightedsize
 Show # %D4 $type->leveling->rare->weapons $tier->quarterstaves !gear_highlightedsize
 	Rarity Rare
 	Class == "Quarterstaves"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->onehandswords !gear_highlightedsize
+	Rarity Rare
+	Class == "One Hand Swords"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->twohandswords !gear_highlightedsize
+	Rarity Rare
+	Class == "Two Hand Swords"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->daggers !gear_highlightedsize
+	Rarity Rare
+	Class == "Daggers"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->traps !gear_highlightedsize
+	Rarity Rare
+	Class == "Traps"
 	AreaLevel <= 64
 	SetFontSize 40
 	SetBackgroundColor 20 20 0 255

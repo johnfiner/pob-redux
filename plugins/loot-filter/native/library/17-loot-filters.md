@@ -1,7 +1,7 @@
 # PoE2 loot filters
 
 Tools > Loot filter customises NeverSink's MIT filter. Settings are global, independent of builds
-and build Undo. The source is pinned to 0.10.4a, not a live economy feed. No account upload.
+and build Undo. The source is pinned to 1.0.0a, not a live economy feed. No account upload.
 
 Read `get_loot_filter` first: it gives settings, detected build fit, and groups with exact `type`
 and `tier` ids, a `section` id matching the editor, shown state, real look, item count and up to five BaseTypes.
