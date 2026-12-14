@@ -214,6 +214,17 @@ fn option_id(options: &[Value], kinds: [&str; 2], fallback: &str) -> Value {
 }
 
 fn is_allowed_mcp_call(call: &Value, allowed: &[String]) -> bool {
+    if call["name"].as_str() == Some("call_mcp_tool") {
+        let server = call["rawInput"]["ServerName"]
+            .as_str()
+            .or_else(|| call["args"]["ServerName"].as_str())
+            .unwrap_or("");
+        let tool = call["rawInput"]["ToolName"]
+            .as_str()
+            .or_else(|| call["args"]["ToolName"].as_str())
+            .unwrap_or("");
+        return server.eq_ignore_ascii_case(SERVER) && allowed.iter().any(|t| t == tool);
+    }
     let is_mcp = call["_meta"]["is_mcp_tool_call"] == true;
     let kind = call["kind"].as_str().unwrap_or("");
     if !is_mcp && matches!(kind, "execute" | "edit" | "delete" | "read" | "write" | "move" | "fetch" | "search") {
@@ -630,6 +641,29 @@ mod tests {
         };
         assert_eq!(pick(json!({ "title": "get_stats (pobredux MCP Server)" }), &options), "a");
         assert_eq!(pick(json!({ "name": "mcp__pobredux__get_stats" }), &options), "a");
+        assert_eq!(
+            pick(
+                json!({
+                    "name": "call_mcp_tool",
+                    "kind": "execute",
+                    "title": "MCP Tool get_stats",
+                    "rawInput": { "ServerName": "pobredux", "ToolName": "get_stats", "Arguments": {} }
+                }),
+                &options
+            ),
+            "a"
+        );
+        assert_eq!(
+            pick(
+                json!({
+                    "name": "call_mcp_tool",
+                    "kind": "execute",
+                    "rawInput": { "ServerName": "other", "ToolName": "get_stats", "Arguments": {} }
+                }),
+                &options
+            ),
+            "r"
+        );
         assert_eq!(pick(json!({ "title": "rm -rf /", "kind": "execute" }), &options), "r");
         assert_eq!(pick(json!({ "title": "Run shell: rm -rf ~/dev.pobredux.desktop", "kind": "execute" }), &options), "r");
         assert_eq!(pick(json!({ "title": "Write file pobredux.txt" }), &options), "r");
