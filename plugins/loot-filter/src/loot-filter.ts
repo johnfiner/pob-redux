@@ -14,6 +14,70 @@ export type Look = {
   sound?: Sound | "none" | null;
 };
 export type Fit = { enabled: boolean; weapons: string[]; armours: string[] };
+export type EndgameFit = {
+  enabled: boolean;
+  prioritize_selected: boolean;
+  highlight_weapons: boolean;
+  show_any_t4_t5: boolean;
+  show_best_other_classes: boolean;
+  hide_crafting_below_82: boolean;
+  only_best_basetypes: boolean;
+  hide_untiered_rares: boolean;
+  hide_untiered_magics: boolean;
+};
+export type EndgameHide = {
+  rare_weapons: string[];
+  rare_armours: string[];
+  crafting_weapons: string[];
+  crafting_armours: string[];
+};
+export type SsfMode = {
+  enabled: boolean;
+  keep_crafting_currency: boolean;
+  keep_runes: boolean;
+  keep_salvageable: boolean;
+  keep_league_mats: boolean;
+};
+export type RareRank = "a" | "b" | "c" | "d" | "untiered" | "hide";
+export type RareBaseEntry = {
+  name: string;
+  kind: "gear" | "jewellery";
+  default_rank: RareRank;
+  rank: RareRank;
+  changed: boolean;
+};
+export type ChangeEntry = {
+  id: string;
+  category: string;
+  label: string;
+  detail: string;
+  reset_patch: Record<string, unknown>;
+};
+export type ParsedItem = {
+  class: string;
+  rarity: string;
+  base_type: string;
+  item_level: number;
+  area_level: number;
+  quality: number;
+  sockets: number;
+  unidentified_tier: number;
+  base_armour: number;
+  base_evasion: number;
+  base_energy_shield: number;
+  corrupted: boolean;
+  mirrored: boolean;
+};
+export type TestResult = {
+  matched: boolean;
+  action: string;
+  rule_name: string | null;
+  group: string;
+  tier: string;
+  section: FilterSectionId;
+  look: Look;
+  parsed: ParsedItem;
+};
 export type Rule = {
   name: string;
   action: "show" | "hide" | "highlight";
@@ -27,6 +91,10 @@ export type Settings = {
   strictness: number;
   style: string;
   build_fit: Fit;
+  endgame_fit: EndgameFit;
+  endgame_hide: EndgameHide;
+  rare_bases: Record<string, RareRank>;
+  ssf: SsfMode;
   tiers: Record<string, Look & { show?: boolean | null }>;
   rules: Rule[];
   folder: string | null;
@@ -34,7 +102,7 @@ export type Settings = {
 };
 export type FilterSectionId =
   | "currency" | "uniques" | "waystones" | "fragments" | "gems" | "socketables"
-  | "jewels" | "flasks" | "gold" | "campaign" | "other";
+  | "jewels" | "flasks" | "gold" | "endgame_rares" | "campaign" | "other";
 export type Tier = {
   section: FilterSectionId;
   type: string;
@@ -57,6 +125,9 @@ export type FilterState = {
   };
   groups: Tier[];
   previews: Tier[];
+  rare_bases_catalog: RareBaseEntry[];
+  changes: ChangeEntry[];
+  endgame_weapon_classes: string[];
   folders: string[];
   colours: string[];
   shapes: string[];
@@ -94,6 +165,7 @@ export function filterSections(tiers: Tier[]): FilterSection[] {
     ["jewels", m.loot_filter_jewels()],
     ["flasks", m.loot_filter_flasks_charms()],
     ["gold", m.loot_filter_gold()],
+    ["endgame_rares", m.loot_filter_endgame_rares()],
     ["campaign", m.loot_filter_campaign_gear()],
     ["other", m.loot_filter_other_advanced()],
   ];

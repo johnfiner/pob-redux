@@ -22,6 +22,12 @@ pub const WEAPONS: &[&str] = &[
     "bows", "crossbows", "wands", "foci", "shieldsar", "shieldsarev", "shieldsares", "sceptres", "staves", "spears", "bucklers",
     "onehandmaces", "twohandmaces", "onehandswords", "twohandswords", "daggers", "traps", "talismans", "quarterstaves", "quivers",
 ];
+pub const ENDGAME_WEAPON_CLASSES: &[&str] = &[
+    "Bows", "Crossbows", "Daggers", "One Hand Maces", "One Hand Swords",
+    "Quarterstaves", "Quivers", "Sceptres", "Spears", "Staves", "Talismans",
+    "Traps", "Two Hand Maces", "Two Hand Swords", "Wands",
+];
+pub const RARE_RANKS: &[&str] = &["a", "b", "c", "d", "untiered", "hide"];
 pub const ARMOURS: &[&str] = &["ar", "ev", "es", "arev", "ares", "eves"];
 pub const CLASSES: &[&str] = &[
     "Warrior", "Ranger", "Huntress", "Mercenary", "Witch", "Sorceress", "Monk", "Druid", "Duelist", "Shadow",
@@ -33,6 +39,39 @@ pub struct BuildFit {
     pub enabled: bool,
     pub weapons: Vec<String>,
     pub armours: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct EndgameFit {
+    pub enabled: bool,
+    pub prioritize_selected: bool,
+    pub highlight_weapons: bool,
+    pub show_any_t4_t5: bool,
+    pub show_best_other_classes: bool,
+    pub hide_crafting_below_82: bool,
+    pub only_best_basetypes: bool,
+    pub hide_untiered_rares: bool,
+    pub hide_untiered_magics: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct EndgameHide {
+    pub rare_weapons: Vec<String>,
+    pub rare_armours: Vec<String>,
+    pub crafting_weapons: Vec<String>,
+    pub crafting_armours: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SsfMode {
+    pub enabled: bool,
+    pub keep_crafting_currency: bool,
+    pub keep_runes: bool,
+    pub keep_salvageable: bool,
+    pub keep_league_mats: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -115,6 +154,10 @@ pub struct Settings {
     pub strictness: u8,
     pub style: String,
     pub build_fit: BuildFit,
+    pub endgame_fit: EndgameFit,
+    pub endgame_hide: EndgameHide,
+    pub rare_bases: BTreeMap<String, String>,
+    pub ssf: SsfMode,
     pub tiers: BTreeMap<String, TierOverride>,
     pub rules: Vec<Rule>,
     pub folder: Option<String>,
@@ -127,6 +170,10 @@ impl Default for Settings {
             strictness: 2,
             style: "default".into(),
             build_fit: BuildFit::default(),
+            endgame_fit: EndgameFit::default(),
+            endgame_hide: EndgameHide::default(),
+            rare_bases: BTreeMap::new(),
+            ssf: SsfMode::default(),
             tiers: BTreeMap::new(),
             rules: Vec::new(),
             folder: None,
@@ -176,6 +223,19 @@ impl Settings {
             || self.build_fit.armours.iter().any(|s| !ARMOURS.contains(&s.as_str()))
         {
             return Err("Unknown build-fit type".into());
+        }
+        if self.endgame_hide.rare_weapons.iter().chain(&self.endgame_hide.crafting_weapons).any(|s| !ENDGAME_WEAPON_CLASSES.contains(&s.as_str()))
+            || self.endgame_hide.rare_armours.iter().chain(&self.endgame_hide.crafting_armours).any(|s| !ARMOURS.contains(&s.as_str()))
+        {
+            return Err("Unknown endgame hide weapon class or armour type".into());
+        }
+        if self.rare_bases.len() > 1000 {
+            return Err("Too many rare base overrides".into());
+        }
+        for (base, rank) in &self.rare_bases {
+            if !valid_filter_text(base) || !RARE_RANKS.contains(&rank.as_str()) {
+                return Err("Rare base overrides need valid BaseType names and rank a, b, c, d, untiered or hide".into());
+            }
         }
         if !valid_text(&self.file_name)
             || self.file_name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
@@ -361,6 +421,266 @@ fn rule_block(rule: &Rule, newline: &str) -> String {
     lines.concat()
 }
 
+fn weapon_class_for_slug(slug: &str) -> Option<&'static str> {
+    Some(match slug {
+        "bows" => "Bows",
+        "crossbows" => "Crossbows",
+        "daggers" => "Daggers",
+        "onehandmaces" => "One Hand Maces",
+        "onehandswords" => "One Hand Swords",
+        "quarterstaves" => "Quarterstaves",
+        "quivers" => "Quivers",
+        "sceptres" => "Sceptres",
+        "spears" => "Spears",
+        "staves" => "Staves",
+        "talismans" => "Talismans",
+        "traps" => "Traps",
+        "twohandmaces" => "Two Hand Maces",
+        "twohandswords" => "Two Hand Swords",
+        "wands" => "Wands",
+        _ => return None,
+    })
+}
+
+fn rare_block_rank(group: &str, tier: &str) -> Option<(&'static str, &'static str)> {
+    match group {
+        "rr" => {
+            let rank = if tier.starts_with("t1_") || tier == "t1" {
+                "a"
+            } else if tier.starts_with("t2_") || tier == "t2" {
+                "b"
+            } else if tier.starts_with("t3_") || tier == "t3" {
+                "c"
+            } else if tier.starts_with("t4_") || tier == "t4" {
+                "d"
+            } else if tier.starts_with("t5_") || tier == "t5" {
+                "untiered"
+            } else {
+                return None;
+            };
+            Some(("gear", rank))
+        }
+        "rr->jewellery" | "rr->jewelleryeg" => {
+            let rank = match tier {
+                "t1" => "a",
+                "t2" => "b",
+                "t3" => "c",
+                "t4" => "d",
+                _ => return None,
+            };
+            Some(("jewellery", rank))
+        }
+        "ut->rare" | "ut->magic" => {
+            if tier.starts_with("gear") {
+                let rank = match tier.as_bytes().last().copied()? as char {
+                    'a' => "a",
+                    'b' => "b",
+                    'c' => "c",
+                    _ => return None,
+                };
+                Some(("gear", rank))
+            } else if tier.starts_with('j') && tier.len() >= 3 && tier.as_bytes()[1].is_ascii_digit() {
+                let rank = match tier.as_bytes().last().copied()? as char {
+                    'a' => "a",
+                    'b' => "b",
+                    'c' => "c",
+                    _ => return None,
+                };
+                Some(("jewellery", rank))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn rank_order(rank: &str) -> u8 {
+    match rank {
+        "a" => 0,
+        "b" => 1,
+        "c" => 2,
+        "d" => 3,
+        "untiered" => 4,
+        _ => 5,
+    }
+}
+
+fn quoted_values(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let code = line.split('#').next().unwrap_or("");
+    let mut rest = code;
+    while let Some((_, after)) = rest.split_once('"') {
+        if let Some((item, tail)) = after.split_once('"') {
+            out.push(item.to_string());
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn rare_base_defaults(lines: &[&str]) -> BTreeMap<String, (&'static str, &'static str)> {
+    let mut map: BTreeMap<String, (&'static str, &'static str)> = BTreeMap::new();
+    for block in blocks(lines) {
+        let Some((kind, rank)) = rare_block_rank(&block.group, &block.tier) else {
+            continue;
+        };
+        for line in &lines[block.start..block.end] {
+            if directive(line) == "BaseType" {
+                for name in quoted_values(line) {
+                    map.entry(name)
+                        .and_modify(|existing| {
+                            if rank_order(rank) < rank_order(existing.1) {
+                                *existing = (kind, rank);
+                            }
+                        })
+                        .or_insert((kind, rank));
+                }
+            }
+        }
+    }
+    map
+}
+
+fn commented_hider_blocks(lines: &[&str]) -> Vec<Block> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim_start();
+        if let Some(rest) = trimmed.strip_prefix('#') {
+            if action(rest) == Some("Hide") {
+                let group = tag(rest, "$type->");
+                if group.starts_with("endgame->conditionalhiders->") {
+                    let tier = tag(rest, "$tier->");
+                    let start = i;
+                    i += 1;
+                    while i < lines.len() {
+                        let next = lines[i].trim_start();
+                        if next.starts_with('#') && !next.starts_with("#===") && !next.starts_with("# !!") && next.trim() != "#" {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    out.push(Block { start, end: i, group, tier });
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn effective_endgame_hides(settings: &Settings) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
+    let mut rare_weapons: BTreeSet<String> = settings.endgame_hide.rare_weapons.iter().cloned().collect();
+    let mut rare_armours: BTreeSet<String> = settings.endgame_hide.rare_armours.iter().cloned().collect();
+    let mut crafting_weapons: BTreeSet<String> = settings.endgame_hide.crafting_weapons.iter().cloned().collect();
+    let mut crafting_armours: BTreeSet<String> = settings.endgame_hide.crafting_armours.iter().cloned().collect();
+    if settings.endgame_fit.enabled && settings.endgame_fit.prioritize_selected {
+        if !settings.build_fit.weapons.is_empty() {
+            let kept: BTreeSet<&str> = settings.build_fit.weapons.iter().filter_map(|s| weapon_class_for_slug(s)).collect();
+            for class in ENDGAME_WEAPON_CLASSES {
+                if !kept.contains(*class) {
+                    crafting_weapons.insert((*class).into());
+                    if !settings.endgame_fit.show_best_other_classes {
+                        rare_weapons.insert((*class).into());
+                    }
+                }
+            }
+        }
+        if !settings.build_fit.armours.is_empty() {
+            for armour in ARMOURS {
+                if !settings.build_fit.armours.iter().any(|a| a == armour) {
+                    crafting_armours.insert((*armour).into());
+                    if !settings.endgame_fit.show_best_other_classes {
+                        rare_armours.insert((*armour).into());
+                    }
+                }
+            }
+        }
+    }
+    (rare_weapons, rare_armours, crafting_weapons, crafting_armours)
+}
+
+fn non_selected_rare_hiders(settings: &Settings, newline: &str) -> String {
+    if !(settings.endgame_fit.enabled && settings.endgame_fit.prioritize_selected && settings.endgame_fit.show_best_other_classes) {
+        return String::new();
+    }
+    let mut out = String::new();
+    if !settings.build_fit.weapons.is_empty() {
+        let kept: BTreeSet<&str> = settings.build_fit.weapons.iter().filter_map(|s| weapon_class_for_slug(s)).collect();
+        let hidden: Vec<&str> = ENDGAME_WEAPON_CLASSES.iter().copied().filter(|c| !kept.contains(c)).collect();
+        if !hidden.is_empty() {
+            let quoted = hidden.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(" ");
+            out.push_str(&format!("Hide # PoB Redux: Endgame non-selected weapon rares{newline}"));
+            out.push_str(&format!("\tSockets 0{newline}\tQuality 0{newline}\tRarity Rare{newline}"));
+            if settings.endgame_fit.show_any_t4_t5 {
+                out.push_str(&format!("\tUnidentifiedItemTier <= 3{newline}"));
+            }
+            out.push_str(&format!("\tClass == {quoted}{newline}\tAreaLevel >= 65{newline}\tSetFontSize 18{newline}{newline}"));
+        }
+    }
+    if !settings.build_fit.armours.is_empty() {
+        for (id, ar, ev, es) in [
+            ("ar", "> 0", "0", "0"),
+            ("ev", "0", "> 0", "0"),
+            ("es", "0", "0", "> 0"),
+            ("arev", "> 0", "> 0", "0"),
+            ("ares", "> 0", "0", "> 0"),
+            ("eves", "0", "> 0", "> 0"),
+        ] {
+            if !settings.build_fit.armours.iter().any(|a| a == id) {
+                out.push_str(&format!("Hide # PoB Redux: Endgame non-selected {id} rares{newline}"));
+                out.push_str(&format!("\tSockets 0{newline}\tQuality 0{newline}\tRarity Rare{newline}"));
+                if settings.endgame_fit.show_any_t4_t5 {
+                    out.push_str(&format!("\tUnidentifiedItemTier <= 3{newline}"));
+                }
+                out.push_str(&format!("\tBaseArmour {ar}{newline}\tBaseEvasion {ev}{newline}\tBaseEnergyShield {es}{newline}"));
+                out.push_str(&format!("\tClass == \"Body Armours\" \"Boots\" \"Bucklers\" \"Crest Shields\" \"Foci\" \"Gloves\" \"Helmets\" \"Targes\" \"Tower Shields\"{newline}"));
+                out.push_str(&format!("\tAreaLevel >= 65{newline}\tSetFontSize 18{newline}{newline}"));
+            }
+        }
+    }
+    out
+}
+
+fn rewrite_base_types(
+    body: &mut Vec<String>,
+    kind: &str,
+    rank: &str,
+    defaults: &BTreeMap<String, (&'static str, &'static str)>,
+    rare_bases: &BTreeMap<String, String>,
+    newline: &str,
+) -> bool {
+    let Some(idx) = body.iter().position(|l| directive(l) == "BaseType") else {
+        return true;
+    };
+    let mut items = quoted_values(&body[idx]);
+    items.retain(|name| match rare_bases.get(name) {
+        Some(target) => target == rank,
+        None => true,
+    });
+    for (name, target) in rare_bases {
+        if target == rank {
+            let item_kind = defaults.get(name).map(|(k, _)| *k).unwrap_or("gear");
+            if item_kind == kind && !items.contains(name) {
+                items.push(name.clone());
+            }
+        }
+    }
+    if items.is_empty() {
+        return false;
+    }
+    items.sort();
+    let indent: String = body[idx].chars().take_while(|c| c.is_whitespace() && *c != '\r' && *c != '\n').collect();
+    let quoted = items.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(" ");
+    body[idx] = format!("{indent}BaseType == {quoted}{newline}");
+    true
+}
+
 pub fn apply(source: &str, settings: &Settings) -> String {
     let lines: Vec<&str> = source.split_inclusive('\n').collect();
     let newline = if source.contains("\r\n") {
@@ -369,7 +689,54 @@ pub fn apply(source: &str, settings: &Settings) -> String {
         "\n"
     };
     let mut changes = BTreeMap::new();
+    let (rare_weapons, rare_armours, crafting_weapons, crafting_armours) = effective_endgame_hides(settings);
+    let hide_t5_in_hiders = settings.endgame_fit.enabled && !settings.endgame_fit.show_any_t4_t5;
+    if !rare_weapons.is_empty() || !rare_armours.is_empty() || !crafting_weapons.is_empty() || !crafting_armours.is_empty() {
+        for block in commented_hider_blocks(&lines) {
+            let is_rare = block.group == "endgame->conditionalhiders->rare";
+            let is_crafting = block.group == "endgame->conditionalhiders->crafting";
+            if !is_rare && !is_crafting {
+                continue;
+            }
+            let (weapons, armours) = if is_rare {
+                (&rare_weapons, &rare_armours)
+            } else {
+                (&crafting_weapons, &crafting_armours)
+            };
+            let active = if block.tier == "hideweaponsbytype" {
+                !weapons.is_empty()
+            } else if let Some(armour) = block.tier.strip_suffix("hider") {
+                armours.contains(armour)
+            } else {
+                false
+            };
+            if !active {
+                continue;
+            }
+            let mut body: Vec<String> = lines[block.start..block.end]
+                .iter()
+                .map(|l| l.trim_start().strip_prefix('#').unwrap_or(l).to_string())
+                .collect();
+            if block.tier == "hideweaponsbytype" {
+                let quoted = weapons.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(" ");
+                set_line(&mut body, &["Class"], format!("Class == {quoted}"), newline);
+            }
+            if hide_t5_in_hiders {
+                body.retain(|l| directive(l) != "UnidentifiedItemTier");
+            }
+            changes.insert(block.start, (block.end, body.concat()));
+        }
+    }
+    let defaults = if settings.rare_bases.is_empty() {
+        BTreeMap::new()
+    } else {
+        rare_base_defaults(&lines)
+    };
+    let mut first_rr_t2: Option<usize> = None;
     for block in blocks(&lines) {
+        if first_rr_t2.is_none() && block.group == "rr" && block.tier.starts_with("t2") {
+            first_rr_t2 = Some(block.start);
+        }
         let mut body: Vec<String> = lines[block.start..block.end].iter().map(|s| s.to_string()).collect();
         let mut shown = None;
         if settings.build_fit.enabled {
@@ -390,6 +757,62 @@ pub fn apply(source: &str, settings: &Settings) -> String {
                 }
                 Some(false) => shown = Some(false),
                 None => {}
+            }
+        }
+        if settings.endgame_fit.enabled {
+            let ef = &settings.endgame_fit;
+            if !ef.show_any_t4_t5
+                && matches!(block.group.as_str(), "ut->rare" | "ut->magic")
+                && matches!(block.tier.as_str(), "anyremaining4gear" | "anyremaining5gear")
+            {
+                shown = Some(false);
+            }
+            if ef.hide_crafting_below_82
+                && block.group == "endgame->normalcraft->any"
+                && !block.tier.contains("ideallevel")
+            {
+                shown = Some(false);
+            }
+            if ef.only_best_basetypes {
+                let drop_tier = match rare_block_rank(&block.group, &block.tier) {
+                    Some(("gear", rank)) if rank != "a" => true,
+                    _ => block.group == "endgame->normalcraft->any" && (block.tier.starts_with("t2") || block.tier.starts_with("t3")),
+                };
+                if drop_tier {
+                    shown = Some(false);
+                }
+            }
+            if ef.hide_untiered_rares && block.group == "rr" {
+                shown = Some(false);
+            }
+            if ef.hide_untiered_magics
+                && (block.group == "endgame->normalcraft->any" || block.group == "endgame->normalcraft->extra")
+            {
+                shown = Some(false);
+            }
+        }
+        if settings.ssf.enabled {
+            let ssf = &settings.ssf;
+            let keep = (ssf.keep_crafting_currency
+                && block.group == "currency"
+                && matches!(block.tier.as_str(), "d" | "e" | "supplymagic"))
+                || (ssf.keep_runes && block.group == "sockets->general" && block.tier == "supplylow")
+                || (ssf.keep_salvageable && matches!(block.group.as_str(), "endgame->salvagable" | "rare->salvagable"))
+                || (ssf.keep_league_mats
+                    && matches!(
+                        block.group.as_str(),
+                        "currency->essence" | "currency->catalysts" | "currency->emotions" | "currency->omen"
+                    )
+                    && block.tier != "exhide");
+            if keep {
+                shown = Some(true);
+            }
+        }
+        if !settings.rare_bases.is_empty() {
+            if let Some((kind, rank)) = rare_block_rank(&block.group, &block.tier) {
+                if !rewrite_base_types(&mut body, kind, rank, &defaults, &settings.rare_bases, newline) {
+                    shown = Some(false);
+                }
             }
         }
         if let Some(tier) = settings.tiers.get(&format!("{}|{}", block.group, block.tier)) {
@@ -416,13 +839,26 @@ pub fn apply(source: &str, settings: &Settings) -> String {
             i + 1
         }
     }).unwrap_or(0);
-    let custom = settings.rules.iter().map(|r| rule_block(r, newline)).collect::<String>();
+    let mut custom = settings.rules.iter().map(|r| rule_block(r, newline)).collect::<String>();
+    if settings.endgame_fit.enabled && settings.endgame_fit.highlight_weapons && !settings.build_fit.weapons.is_empty() {
+        let kept: Vec<&str> = settings.build_fit.weapons.iter().filter_map(|s| weapon_class_for_slug(s)).collect();
+        if !kept.is_empty() {
+            let quoted = kept.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(" ");
+            custom.push_str(&format!(
+                "Show # PoB Redux: Highlight build weapons{newline}\tRarity Rare{newline}\tAreaLevel >= 65{newline}\tClass == {quoted}{newline}\tSetFontSize 42{newline}\tContinue{newline}{newline}"
+            ));
+        }
+    }
+    let delayed_hiders = non_selected_rare_hiders(settings, newline);
     let mut out = String::new();
     let mut i = 0;
     while i < lines.len() {
         if i == insert && !custom.is_empty() {
             out.push_str(newline);
             out.push_str(&custom);
+        }
+        if Some(i) == first_rr_t2 && !delayed_hiders.is_empty() {
+            out.push_str(&delayed_hiders);
         }
         if let Some((end, text)) = changes.get(&i) {
             out.push_str(text);
@@ -529,10 +965,446 @@ fn section_id(group: &str) -> &'static str {
         "flasks"
     } else if group == "gold" {
         "gold"
+    } else if group == "rr"
+        || group.starts_with("rr->")
+        || matches!(group, "ut->rare" | "ut->magic" | "endgame->salvagable" | "rare->salvagable")
+        || group.starts_with("endgame->normalcraft")
+        || group.starts_with("endgame->conditionalhiders")
+    {
+        "endgame_rares"
     } else if group == "leveling" || group.starts_with("leveling->") {
         "campaign"
     } else {
         "other"
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RareBaseEntry {
+    pub name: String,
+    pub kind: &'static str,
+    pub default_rank: &'static str,
+    pub rank: String,
+    pub changed: bool,
+}
+
+pub fn rare_catalog(source: &str, settings: &Settings) -> Vec<RareBaseEntry> {
+    let lines: Vec<&str> = source.split_inclusive('\n').collect();
+    let defaults = rare_base_defaults(&lines);
+    let mut entries = Vec::with_capacity(defaults.len());
+    for (name, (kind, default_rank)) in &defaults {
+        let rank = settings.rare_bases.get(name).cloned().unwrap_or_else(|| (*default_rank).into());
+        let changed = rank != *default_rank;
+        entries.push(RareBaseEntry {
+            name: name.clone(),
+            kind,
+            default_rank,
+            rank,
+            changed,
+        });
+    }
+    for (name, rank) in &settings.rare_bases {
+        if !defaults.contains_key(name) {
+            entries.push(RareBaseEntry {
+                name: name.clone(),
+                kind: "gear",
+                default_rank: "untiered",
+                rank: rank.clone(),
+                changed: true,
+            });
+        }
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    entries
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ChangeEntry {
+    pub id: String,
+    pub category: &'static str,
+    pub label: String,
+    pub detail: String,
+    pub reset_patch: Value,
+}
+
+fn rank_label(rank: &str) -> &'static str {
+    match rank {
+        "a" => "Rank A",
+        "b" => "Rank B",
+        "c" => "Rank C",
+        "d" => "Rank D",
+        "untiered" => "Untiered",
+        "hide" => "Hidden",
+        _ => "Custom",
+    }
+}
+
+pub fn summarize_changes(source: &str, settings: &Settings) -> Vec<ChangeEntry> {
+    let mut out = Vec::new();
+    let default = Settings::default();
+    if settings.strictness != default.strictness {
+        let names = ["Soft", "Regular", "Semi-strict", "Strict", "Very strict", "Uber strict", "Uber+ strict"];
+        let name = names.get(settings.strictness as usize).copied().unwrap_or("Custom");
+        out.push(ChangeEntry {
+            id: "strictness".into(),
+            category: "preset",
+            label: "Strictness".into(),
+            detail: format!("{name} (default: Semi-strict)"),
+            reset_patch: json!({ "strictness": default.strictness }),
+        });
+    }
+    if settings.style != default.style {
+        out.push(ChangeEntry {
+            id: "style".into(),
+            category: "preset",
+            label: "Style".into(),
+            detail: format!("{} (default: default)", settings.style),
+            reset_patch: json!({ "style": default.style }),
+        });
+    }
+    if settings.build_fit.enabled {
+        let weapons = if settings.build_fit.weapons.is_empty() { "none".into() } else { settings.build_fit.weapons.join(", ") };
+        let armours = if settings.build_fit.armours.is_empty() { "none".into() } else { settings.build_fit.armours.join(", ") };
+        out.push(ChangeEntry {
+            id: "build_fit".into(),
+            category: "preset",
+            label: "Campaign build fit".into(),
+            detail: format!("Weapons: {weapons} · Armours: {armours}"),
+            reset_patch: json!({ "build_fit": { "enabled": false } }),
+        });
+    }
+    if settings.endgame_fit.enabled {
+        let ef = &settings.endgame_fit;
+        let mut flags = Vec::new();
+        if ef.prioritize_selected { flags.push("Prioritize selected classes"); }
+        if ef.highlight_weapons { flags.push("Highlight build weapons"); }
+        if !ef.show_any_t4_t5 { flags.push("Hide non-selected T4/T5"); }
+        if ef.show_best_other_classes { flags.push("Keep Rank A of other classes"); }
+        if ef.hide_crafting_below_82 { flags.push("Hide crafting < ilvl 82"); }
+        if ef.only_best_basetypes { flags.push("Only Rank A bases"); }
+        if ef.hide_untiered_rares { flags.push("Hide untiered rares"); }
+        if ef.hide_untiered_magics { flags.push("Hide untiered magics"); }
+        out.push(ChangeEntry {
+            id: "endgame_fit".into(),
+            category: "preset",
+            label: "Endgame build presets".into(),
+            detail: if flags.is_empty() { "Enabled (no toggles active)".into() } else { flags.join(" · ") },
+            reset_patch: json!({ "endgame_fit": EndgameFit::default() }),
+        });
+    }
+    if settings.ssf.enabled {
+        let ssf = &settings.ssf;
+        let mut keeps = Vec::new();
+        if ssf.keep_crafting_currency { keeps.push("Crafting currency"); }
+        if ssf.keep_runes { keeps.push("Runes"); }
+        if ssf.keep_salvageable { keeps.push("Salvageables"); }
+        if ssf.keep_league_mats { keeps.push("League crafting mats"); }
+        out.push(ChangeEntry {
+            id: "ssf".into(),
+            category: "preset",
+            label: "SSF Mode".into(),
+            detail: if keeps.is_empty() { "Enabled".into() } else { format!("Keeping: {}", keeps.join(", ")) },
+            reset_patch: json!({ "ssf": SsfMode::default() }),
+        });
+    }
+    for (id, label, list, field) in [
+        ("endgame_hide_rare_weapons", "Hidden Endgame Rare weapons", &settings.endgame_hide.rare_weapons, "rare_weapons"),
+        ("endgame_hide_rare_armours", "Hidden Endgame Rare armours", &settings.endgame_hide.rare_armours, "rare_armours"),
+        ("endgame_hide_crafting_weapons", "Hidden Endgame Crafting weapons", &settings.endgame_hide.crafting_weapons, "crafting_weapons"),
+        ("endgame_hide_crafting_armours", "Hidden Endgame Crafting armours", &settings.endgame_hide.crafting_armours, "crafting_armours"),
+    ] {
+        if !list.is_empty() {
+            out.push(ChangeEntry {
+                id: id.into(),
+                category: "endgame_hide",
+                label: label.into(),
+                detail: list.join(", "),
+                reset_patch: json!({ "endgame_hide": { field: [] } }),
+            });
+        }
+    }
+    if !settings.rare_bases.is_empty() {
+        let lines: Vec<&str> = source.split_inclusive('\n').collect();
+        let defaults = rare_base_defaults(&lines);
+        for (base, rank) in &settings.rare_bases {
+            let from = defaults.get(base).map(|(_, r)| rank_label(r)).unwrap_or("Default");
+            out.push(ChangeEntry {
+                id: format!("rare_base:{base}"),
+                category: "rare_base",
+                label: base.clone(),
+                detail: format!("{from} → {}", rank_label(rank)),
+                reset_patch: json!({ "rare_bases": { base: null } }),
+            });
+        }
+    }
+    for (key, ov) in &settings.tiers {
+        let mut parts = Vec::new();
+        if let Some(show) = ov.show {
+            parts.push(if show { "Show".into() } else { "Hide".into() });
+        }
+        if let Some(size) = ov.look.font_size {
+            parts.push(format!("Font {size}"));
+        }
+        if ov.look.text.is_some() || ov.look.border.is_some() || ov.look.background.is_some() {
+            parts.push("Custom colours".into());
+        }
+        if ov.look.sound.is_some() {
+            parts.push("Custom sound".into());
+        }
+        if ov.look.beam.is_some() {
+            parts.push("Custom beam".into());
+        }
+        if ov.look.icon.is_some() {
+            parts.push("Custom icon".into());
+        }
+        if !parts.is_empty() {
+            let (group, tier) = key.split_once('|').unwrap_or((key, ""));
+            out.push(ChangeEntry {
+                id: format!("tier:{key}"),
+                category: "tier",
+                label: format!("{} · {}", tidy(group), tidy(tier)),
+                detail: parts.join(", "),
+                reset_patch: json!({ "tiers": { key: null } }),
+            });
+        }
+    }
+    for rule in &settings.rules {
+        let mut conds = Vec::new();
+        if let Some(r) = &rule.rarity { conds.push(r.clone()); }
+        if !rule.classes.is_empty() { conds.push(format!("Class: {}", rule.classes.join(", "))); }
+        if !rule.base_types.is_empty() { conds.push(format!("Base: {}", rule.base_types.join(", "))); }
+        if let Some(ilvl) = rule.min_item_level { conds.push(format!("ilvl >= {ilvl}")); }
+        out.push(ChangeEntry {
+            id: format!("rule:{}", rule.name),
+            category: "rule",
+            label: format!("Rule: {}", rule.name),
+            detail: format!("{} ({})", rule.action, conds.join(" · ")),
+            reset_patch: json!({ "rules": { "remove": [&rule.name] } }),
+        });
+    }
+    out
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ParsedItem {
+    pub class: String,
+    pub rarity: String,
+    pub base_type: String,
+    pub item_level: u8,
+    pub area_level: u8,
+    pub quality: u8,
+    pub sockets: u8,
+    pub unidentified_tier: u8,
+    pub base_armour: u32,
+    pub base_evasion: u32,
+    pub base_energy_shield: u32,
+    pub corrupted: bool,
+    pub mirrored: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TestResult {
+    pub matched: bool,
+    pub action: String,
+    pub rule_name: Option<String>,
+    pub group: String,
+    pub tier: String,
+    pub section: &'static str,
+    pub look: Look,
+    pub parsed: ParsedItem,
+}
+
+fn parse_first_u32(s: &str) -> Option<u32> {
+    let digits: String = s.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
+pub fn parse_item_text(text: &str, area_level_override: Option<u8>) -> ParsedItem {
+    let mut item = ParsedItem::default();
+    let mut header_lines: Vec<&str> = Vec::new();
+    let mut past_first_sep = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("--------") {
+            past_first_sep = true;
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("Item Class:") {
+            item.class = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("Rarity:") {
+            item.rarity = v.trim().to_string();
+        } else if !past_first_sep {
+            header_lines.push(line);
+        } else if let Some(v) = line.strip_prefix("Item Level:") {
+            item.item_level = parse_first_u32(v).unwrap_or(0).min(255) as u8;
+        } else if let Some(v) = line.strip_prefix("Quality:") {
+            item.quality = parse_first_u32(v).unwrap_or(0).min(255) as u8;
+        } else if let Some(v) = line.strip_prefix("Sockets:") {
+            item.sockets = v.split_whitespace().count().min(255) as u8;
+        } else if let Some(v) = line.strip_prefix("Unidentified Tier:").or_else(|| line.strip_prefix("Tier:")) {
+            item.unidentified_tier = parse_first_u32(v).unwrap_or(0).min(255) as u8;
+        } else if let Some(v) = line.strip_prefix("Armour:") {
+            item.base_armour = parse_first_u32(v).unwrap_or(0);
+        } else if let Some(v) = line.strip_prefix("Evasion Rating:") {
+            item.base_evasion = parse_first_u32(v).unwrap_or(0);
+        } else if let Some(v) = line.strip_prefix("Energy Shield:") {
+            item.base_energy_shield = parse_first_u32(v).unwrap_or(0);
+        } else if line == "Corrupted" {
+            item.corrupted = true;
+        } else if line == "Mirrored" {
+            item.mirrored = true;
+        }
+    }
+    if let Some(last) = header_lines.last() {
+        item.base_type = (*last).to_string();
+    }
+    if item.rarity.is_empty() {
+        item.rarity = "Normal".into();
+    }
+    item.area_level = area_level_override.unwrap_or(if item.item_level >= 65 { item.item_level } else { item.item_level.max(1) });
+    item
+}
+
+fn rarity_rank(rarity: &str) -> Option<u8> {
+    match rarity {
+        "Normal" => Some(0),
+        "Magic" => Some(1),
+        "Rare" => Some(2),
+        "Unique" => Some(3),
+        _ => None,
+    }
+}
+
+fn eval_cmp_u32(val: u32, tokens: &[&str]) -> bool {
+    match tokens {
+        ["==", n] | ["=", n] | [n] => n.parse::<u32>().is_ok_and(|x| val == x),
+        ["!=", n] => n.parse::<u32>().is_ok_and(|x| val != x),
+        [">=", n] => n.parse::<u32>().is_ok_and(|x| val >= x),
+        ["<=", n] => n.parse::<u32>().is_ok_and(|x| val <= x),
+        [">", n] => n.parse::<u32>().is_ok_and(|x| val > x),
+        ["<", n] => n.parse::<u32>().is_ok_and(|x| val < x),
+        _ => true,
+    }
+}
+
+fn eval_rarity(item_rarity: &str, tokens: &[&str]) -> bool {
+    let Some(val) = rarity_rank(item_rarity) else {
+        return false;
+    };
+    if tokens.len() >= 2 && matches!(tokens[0], "==" | "=" | "!=" | ">=" | "<=" | ">" | "<") {
+        let Some(target) = rarity_rank(tokens[1]) else {
+            return false;
+        };
+        return match tokens[0] {
+            "==" | "=" => val == target,
+            "!=" => val != target,
+            ">=" => val >= target,
+            "<=" => val <= target,
+            ">" => val > target,
+            "<" => val < target,
+            _ => true,
+        };
+    }
+    tokens.iter().any(|t| *t == item_rarity)
+}
+
+fn eval_string_list(item_val: &str, line: &str) -> bool {
+    if item_val.is_empty() {
+        return false;
+    }
+    let code = line.split('#').next().unwrap_or("");
+    let exact = code.contains("==");
+    let vals = quoted_values(code);
+    if vals.is_empty() {
+        let rest: Vec<&str> = code.split_whitespace().skip(1).filter(|t| *t != "==" && *t != "=").collect();
+        return rest.iter().any(|v| if exact { item_val == *v } else { item_val.contains(v) });
+    }
+    vals.iter().any(|v| if exact { item_val == v } else { item_val.contains(v.as_str()) })
+}
+
+fn merge_look(base: &mut Look, overlay: &Look) {
+    if overlay.text.is_some() { base.text = overlay.text; }
+    if overlay.border.is_some() { base.border = overlay.border; }
+    if overlay.background.is_some() { base.background = overlay.background; }
+    if overlay.font_size.is_some() { base.font_size = overlay.font_size; }
+    if overlay.beam.is_some() { base.beam = overlay.beam.clone(); }
+    if overlay.icon.is_some() { base.icon = overlay.icon.clone(); }
+    if overlay.sound.is_some() { base.sound = overlay.sound.clone(); }
+}
+
+pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> TestResult {
+    let parsed = parse_item_text(item_text, area_level);
+    let lines: Vec<&str> = effective.split_inclusive('\n').collect();
+    let mut accumulated_look = Look::default();
+    for block in blocks(&lines) {
+        let slice = &lines[block.start..block.end];
+        let mut matches = true;
+        let mut is_continue = false;
+        for line in &slice[1..] {
+            let code = line.split('#').next().unwrap_or("").trim();
+            if code.is_empty() {
+                continue;
+            }
+            let tokens: Vec<&str> = code.split_whitespace().collect();
+            let dir = tokens[0];
+            let args = &tokens[1..];
+            let ok = match dir {
+                "Continue" => { is_continue = true; true }
+                "Class" => eval_string_list(&parsed.class, code),
+                "BaseType" => eval_string_list(&parsed.base_type, code),
+                "Rarity" => eval_rarity(&parsed.rarity, args),
+                "ItemLevel" => eval_cmp_u32(parsed.item_level as u32, args),
+                "AreaLevel" => eval_cmp_u32(parsed.area_level as u32, args),
+                "Quality" => eval_cmp_u32(parsed.quality as u32, args),
+                "Sockets" => eval_cmp_u32(parsed.sockets as u32, args),
+                "UnidentifiedItemTier" => eval_cmp_u32(parsed.unidentified_tier as u32, args),
+                "BaseArmour" => eval_cmp_u32(parsed.base_armour, args),
+                "BaseEvasion" => eval_cmp_u32(parsed.base_evasion, args),
+                "BaseEnergyShield" => eval_cmp_u32(parsed.base_energy_shield, args),
+                "Corrupted" => args.first().is_some_and(|v| (*v == "True") == parsed.corrupted),
+                "Mirrored" => args.first().is_some_and(|v| (*v == "True") == parsed.mirrored),
+                "StackSize" | "WaystoneTier" | "GemLevel" | "HasExplicitMod" | "EnchantmentPassiveNode" | "LinkedSockets" | "Height" | "Width" => false,
+                _ => true,
+            };
+            if !ok {
+                matches = false;
+                break;
+            }
+        }
+        if !matches {
+            continue;
+        }
+        let block_look = read_look(slice);
+        merge_look(&mut accumulated_look, &block_look);
+        if is_continue {
+            continue;
+        }
+        let act = action(slice[0]).unwrap_or("Show").to_string();
+        let rule_name = slice[0].split_once("# PoB Redux:").map(|(_, name)| name.trim().to_string());
+        let section = if block.group.is_empty() { "other" } else { section_id(&block.group) };
+        return TestResult {
+            matched: true,
+            action: act,
+            rule_name,
+            group: block.group,
+            tier: block.tier,
+            section,
+            look: accumulated_look,
+            parsed,
+        };
+    }
+    TestResult {
+        matched: false,
+        action: "Show".into(),
+        rule_name: None,
+        group: String::new(),
+        tier: String::new(),
+        section: "other",
+        look: accumulated_look,
+        parsed,
     }
 }
 
@@ -911,6 +1783,8 @@ fn inspect_items(host: &dyn Host, build_loaded: Option<bool>, limit: usize) -> R
     let effective = apply(&source, &settings);
     let mut tiers = groups(&effective);
     let mut previews = groups(&source);
+    let catalog = rare_catalog(&source, &settings);
+    let changes = summarize_changes(&source, &settings);
     limit_items(&mut tiers, limit);
     limit_items(&mut previews, limit);
     let version = source.lines().find_map(|line| line.strip_prefix("# VERSION:")).map(str::trim).unwrap_or(SOURCE_COMMIT);
@@ -919,6 +1793,9 @@ fn inspect_items(host: &dyn Host, build_loaded: Option<bool>, limit: usize) -> R
         "detected": detected,
         "groups": tiers,
         "previews": previews,
+        "rare_bases_catalog": catalog,
+        "changes": changes,
+        "endgame_weapon_classes": ENDGAME_WEAPON_CLASSES,
         "source_version": version,
         "folders": folders(host, &settings),
         "colours": COLOURS,
@@ -995,6 +1872,31 @@ fn loot_filter_schema() -> Value {
         "strictness": { "type": "integer", "minimum": 0, "maximum": 6 },
         "style": { "enum": STYLES },
         "build_fit": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "weapons": { "type": "array", "items": { "enum": WEAPONS } }, "armours": { "type": "array", "items": { "enum": ARMOURS } } }, "additionalProperties": false },
+        "endgame_fit": { "type": "object", "properties": {
+            "enabled": { "type": "boolean" },
+            "prioritize_selected": { "type": "boolean" },
+            "highlight_weapons": { "type": "boolean" },
+            "show_any_t4_t5": { "type": "boolean" },
+            "show_best_other_classes": { "type": "boolean" },
+            "hide_crafting_below_82": { "type": "boolean" },
+            "only_best_basetypes": { "type": "boolean" },
+            "hide_untiered_rares": { "type": "boolean" },
+            "hide_untiered_magics": { "type": "boolean" },
+        }, "additionalProperties": false },
+        "endgame_hide": { "type": "object", "properties": {
+            "rare_weapons": { "type": "array", "items": { "enum": ENDGAME_WEAPON_CLASSES } },
+            "rare_armours": { "type": "array", "items": { "enum": ARMOURS } },
+            "crafting_weapons": { "type": "array", "items": { "enum": ENDGAME_WEAPON_CLASSES } },
+            "crafting_armours": { "type": "array", "items": { "enum": ARMOURS } },
+        }, "additionalProperties": false },
+        "rare_bases": { "type": "object", "additionalProperties": { "enum": ["a", "b", "c", "d", "untiered", "hide", null] } },
+        "ssf": { "type": "object", "properties": {
+            "enabled": { "type": "boolean" },
+            "keep_crafting_currency": { "type": "boolean" },
+            "keep_runes": { "type": "boolean" },
+            "keep_salvageable": { "type": "boolean" },
+            "keep_league_mats": { "type": "boolean" },
+        }, "additionalProperties": false },
         "tiers": { "type": "object", "additionalProperties": { "type": ["object", "null"], "properties": tier, "additionalProperties": false } },
         "rules": { "anyOf": [rules, { "type": "object", "properties": { "add": rules, "replace": rules, "remove": strings }, "additionalProperties": false }] },
         "folder": prop("string", "Remember this existing local filter folder"),
@@ -1054,6 +1956,14 @@ impl Plugin for LootFilter {
                 let class = args.get("class").and_then(Value::as_str).filter(|class| CLASSES.contains(class)).ok_or("Unknown class")?;
                 serde_json::to_value(class_fit(class)).map_err(|e| e.to_string())
             }
+            "loot_filter_test" => {
+                let item = args.get("item").and_then(Value::as_str).ok_or("item text is required")?;
+                let area = args.get("areaLevel").and_then(Value::as_u64).map(|n| n.min(255) as u8);
+                let settings = load(host)?;
+                let source = source(host, &settings)?;
+                let effective = apply(&source, &settings);
+                serde_json::to_value(test_item(&effective, item, area)).map_err(|e| e.to_string())
+            }
             _ => Err(format!("loot-filter has no command {name}")),
         }
     }
@@ -1070,9 +1980,13 @@ impl Plugin for LootFilter {
             read_only: false, idempotent: true, ..ro(name, description, schema)
         };
         let mut tools = vec![
-            ro("get_loot_filter", "Read the PoE2 loot filter: global settings, detected build fit and groups/tiers with section id, type, tier, label, shown, real look, item count and first five BaseTypes. Use section and BaseTypes to find items such as exalts. Downloads the pinned NeverSink source on first use, then works offline. Read library topic loot-filters for examples.", none()),
-            rw("set_loot_filter", "Partially update the PoE2 loot filter's global settings. Tier keys are type|tier from get_loot_filter; null resets a tier or look field. Rules can be an ordered replacement array, or {add:[rules], replace:[rules by name], remove:[names]}. First matching rule wins. Does not change the build or use its Undo. Use for hide magic rings, louder exalts, or show only my weapon type.", loot_filter_schema()),
+            ro("get_loot_filter", "Read the PoE2 loot filter: global settings (strictness, style, build_fit, endgame_fit, endgame_hide, rare_bases, ssf), detected build fit, active changes summary, endgame weapon classes, and groups/tiers with section id, type, tier, label, shown, real look, item count and first five BaseTypes. Downloads the pinned NeverSink source on first use, then works offline. Read library topic loot-filters for examples.", none()),
+            rw("set_loot_filter", "Partially update the PoE2 loot filter's global settings: strictness, style, build_fit, endgame_fit presets, endgame_hide (rare/crafting weapon classes & armours), rare_bases (BaseType -> a/b/c/d/untiered/hide/null), ssf self-crafting mode, tiers (type|tier), and custom rules. Null resets a tier, look field, or rare_bases entry. First matching rule wins. UI refreshes immediately.", loot_filter_schema()),
             rw("save_loot_filter", "Write the customised PoE2 loot filter to the detected or remembered game folder, or an absolute .filter path. If no folder is found, ask the player to choose one in Tools > Loot filter. Returns the path; select it in Options → Game → Item Filter and reload. Never writes into OnlineFilters.", obj(json!({ "path": prop("string", "Optional absolute .filter file path") }), &[])),
+            ro("test_loot_filter_item", "Simulate pasted PoE2 item text (Ctrl+C from game) against the current effective loot filter and return Show/Hide, matched rule or $type/$tier, section, and parsed item stats.", obj(json!({
+                "item": prop("string", "Pasted PoE2 item text from clipboard"),
+                "area_level": { "type": "integer", "minimum": 1, "maximum": 255, "description": "Optional area level override (defaults to item level)" },
+            }), &["item"])),
         ];
         tools[0].open_world = true;
         tools
@@ -1085,6 +1999,7 @@ impl Plugin for LootFilter {
                 let mut value = inspect(host, None).map_err(ToolError::Failed)?;
                 if let Some(fields) = value.as_object_mut() {
                     fields.remove("previews");
+                    fields.remove("rare_bases_catalog");
                 }
                 (value, false)
             }
@@ -1100,13 +2015,24 @@ impl Plugin for LootFilter {
                 };
                 (json!({ "path": save(host, path).map_err(ToolError::Failed)? }), true)
             }
+            "test_loot_filter_item" => {
+                let item = args.get("item").and_then(Value::as_str).ok_or_else(|| ToolError::Invalid("item must be a string".into()))?;
+                let area = match args.get("area_level") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_u64().ok_or_else(|| ToolError::Invalid("area_level must be an integer".into()))?.min(255) as u8),
+                };
+                let settings = load(host).map_err(ToolError::Failed)?;
+                let source = source(host, &settings).map_err(ToolError::Failed)?;
+                let effective = apply(&source, &settings);
+                (serde_json::to_value(test_item(&effective, item, area)).map_err(|e| ToolError::Failed(e.to_string()))?, false)
+            }
             _ => return Err(ToolError::Failed(format!("loot-filter has no tool {name}"))),
         };
         Ok(ToolOutput { value, changed })
     }
 
     fn instructions(&self, game: Game) -> Option<&'static str> {
-        (game == Game::Poe2).then_some("For PoE2 loot filters, get_loot_filter reads settings and build-fit choices, set_loot_filter edits global settings, and save_loot_filter writes to disk. Read library topic loot-filters for player wording.")
+        (game == Game::Poe2).then_some("For PoE2 loot filters, get_loot_filter reads settings, build-fit choices and active changes; set_loot_filter edits endgame presets, SSF mode, hidden classes, rare BaseType ranks, tiers and rules; test_loot_filter_item simulates pasted items; and save_loot_filter writes to disk. Read library topic loot-filters for player wording.")
     }
 
     fn topics(&self, game: Game) -> &'static [Topic] {
@@ -1145,8 +2071,12 @@ mod tests {
             ("leveling->flasks->life", "flasks"),
             ("leveling->charms", "flasks"),
             ("gold", "gold"),
+            ("rr", "endgame_rares"),
+            ("rr->jewellery", "endgame_rares"),
+            ("ut->rare", "endgame_rares"),
+            ("ut->magic", "endgame_rares"),
+            ("endgame->salvagable", "endgame_rares"),
             ("leveling->rare->weapons", "campaign"),
-            ("ut->magic", "other"),
             ("xenotiering", "other"),
             ("future->unknown", "other"),
         ];
@@ -1565,10 +2495,11 @@ mod tests {
     fn tools_keep_their_schemas_compact_reads_and_change_flags() {
         let host = TestHost::new();
         let defs = PLUGIN.tools(Game::Poe2);
-        assert_eq!(defs.iter().map(|t| t.name).collect::<Vec<_>>(), ["get_loot_filter", "set_loot_filter", "save_loot_filter"]);
+        assert_eq!(defs.iter().map(|t| t.name).collect::<Vec<_>>(), ["get_loot_filter", "set_loot_filter", "save_loot_filter", "test_loot_filter_item"]);
         assert!(defs.iter().all(|t| t.assistant));
         assert!(defs[0].read_only && defs[0].open_world && !defs[0].idempotent);
-        assert!(defs[1..].iter().all(|t| !t.read_only && t.idempotent));
+        assert!(defs[1..3].iter().all(|t| !t.read_only && t.idempotent));
+        assert!(defs[3].read_only && !defs[3].open_world);
         assert_eq!(defs[1].schema["properties"]["strictness"]["maximum"], 6);
         assert_eq!(defs[1].schema["$defs"]["rule"]["required"], json!(["name", "action"]));
         let read = PLUGIN.call_tool(&host, "get_loot_filter", Map::new()).unwrap_or_else(|_| panic!("read failed"));
@@ -1651,15 +2582,104 @@ mod tests {
         assert!(PLUGIN.topics(Game::Poe1).is_empty());
         assert!(PLUGIN.guide(Game::Poe1).is_none());
         assert!(PLUGIN.instructions(Game::Poe1).is_none());
-        for name in ["loot_filter_get", "loot_filter_set", "loot_filter_save", "loot_filter_class"] {
+        for name in ["loot_filter_get", "loot_filter_set", "loot_filter_save", "loot_filter_class", "loot_filter_test"] {
             assert!(PLUGIN.command(&host, name, Value::Null).unwrap_err().contains("Path of Exile 2"));
         }
-        for name in ["get_loot_filter", "set_loot_filter", "save_loot_filter"] {
+        for name in ["get_loot_filter", "set_loot_filter", "save_loot_filter", "test_loot_filter_item"] {
             assert!(matches!(PLUGIN.call_tool(&host, name, Map::new()), Err(ToolError::Failed(_))));
         }
         assert_eq!(PLUGIN.topics(Game::Poe2)[0].slug, "loot-filters");
         assert!(PLUGIN.topics(Game::Poe2)[0].text.contains("OnlineFilters"));
         assert!(PLUGIN.guide(Game::Poe2).unwrap().contains("Settings > Plugins"));
         assert!(PLUGIN.instructions(Game::Poe2).unwrap().contains("save_loot_filter"));
+    }
+
+    const ROARING_STAFF: &str = "Item Class: Staves\nRarity: Rare\nRoaring Staff\n--------\nRequires: 87 Intelligence\n--------\nItem Level: 66\n--------\nGrants Skill: Level 14 Unleash\n--------\nUnidentified\n";
+
+    #[test]
+    fn endgame_hide_rare_bases_ssf_and_item_simulator() {
+        let base = test_item(SAMPLE, ROARING_STAFF, None);
+        assert!(base.matched);
+        assert_eq!(base.action, "Show");
+        assert_eq!(base.group, "rr");
+        assert_eq!(base.tier, "t2_other");
+        assert_eq!(base.section, "endgame_rares");
+
+        // 1. Hide Staves via endgame_hide
+        let hide_staves = patch_settings(Settings::default(), json!({
+            "endgame_hide": { "rare_weapons": ["Staves"], "rare_armours": ["ar"] }
+        })).unwrap();
+        let out = apply(SAMPLE, &hide_staves);
+        assert!(out.contains("Hide # $type->endgame->conditionalhiders->rare $tier->hideweaponsbytype"));
+        assert!(out.contains("Class == \"Staves\""));
+        assert!(out.contains("Hide # $type->endgame->conditionalhiders->rare $tier->arhider"));
+        let res = test_item(&out, ROARING_STAFF, None);
+        assert!(res.matched);
+        assert_eq!(res.action, "Hide");
+        assert_eq!(res.group, "endgame->conditionalhiders->rare");
+
+        // 2. Hide Roaring Staff and promote Ruby Ring via rare_bases
+        let base_override = patch_settings(Settings::default(), json!({
+            "rare_bases": { "Roaring Staff": "hide", "Ruby Ring": "a" }
+        })).unwrap();
+        let out = apply(SAMPLE, &base_override);
+        let res = test_item(&out, ROARING_STAFF, None);
+        assert!(!res.matched);
+        let catalog = rare_catalog(SAMPLE, &base_override);
+        let staff = catalog.iter().find(|e| e.name == "Roaring Staff").unwrap();
+        assert_eq!(staff.default_rank, "b");
+        assert_eq!(staff.rank, "hide");
+        assert!(staff.changed);
+        let ring = catalog.iter().find(|e| e.name == "Ruby Ring").unwrap();
+        assert_eq!(ring.kind, "jewellery");
+        assert_eq!(ring.rank, "a");
+
+        // 3. Endgame presets (Monk prioritizing quarterstaves + eves)
+        let mut monk = class_fit("Monk");
+        monk.enabled = true;
+        let endgame_settings = Settings {
+            build_fit: monk,
+            endgame_fit: EndgameFit {
+                enabled: true,
+                prioritize_selected: true,
+                highlight_weapons: true,
+                show_any_t4_t5: false,
+                show_best_other_classes: false,
+                hide_crafting_below_82: false,
+                only_best_basetypes: false,
+                hide_untiered_rares: false,
+                hide_untiered_magics: false,
+            },
+            ..Settings::default()
+        };
+        let out = apply(SAMPLE, &endgame_settings);
+        assert!(out.contains("Show # PoB Redux: Highlight build weapons"));
+        assert!(out.contains("Hide # %D4 $type->ut->rare $tier->anyremaining4gear"));
+        let res = test_item(&out, ROARING_STAFF, None);
+        assert_eq!(res.action, "Hide");
+
+        // 4. SSF mode keeps crafting currency, runes, and salvageables visible
+        let ssf_settings = patch_settings(Settings::default(), json!({
+            "ssf": { "enabled": true, "keep_crafting_currency": true, "keep_runes": true, "keep_salvageable": true, "keep_league_mats": true }
+        })).unwrap();
+        let out = apply(SAMPLE, &ssf_settings);
+        assert!(out.contains("Show # %H3 $type->currency $tier->e"));
+        assert!(out.contains("Show # %H3 $type->sockets->general $tier->supplylow"));
+        assert!(out.contains("Show # %D4 $type->endgame->salvagable $tier->quality2armorany"));
+
+        // 5. Changes summary and reset_patch round-trip
+        let combined = patch_settings(hide_staves, json!({
+            "rare_bases": { "Roaring Staff": "hide" },
+            "ssf": { "enabled": true, "keep_runes": true }
+        })).unwrap();
+        let summary = summarize_changes(SAMPLE, &combined);
+        assert!(summary.iter().any(|c| c.id == "ssf"));
+        assert!(summary.iter().any(|c| c.id == "endgame_hide_rare_weapons"));
+        assert!(summary.iter().any(|c| c.id == "rare_base:Roaring Staff"));
+        let mut reset = combined;
+        for entry in summary {
+            reset = patch_settings(reset, entry.reset_patch).unwrap();
+        }
+        assert!(summarize_changes(SAMPLE, &reset).is_empty());
     }
 }

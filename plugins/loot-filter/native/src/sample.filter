@@ -240,5 +240,109 @@ Show # %D4 $type->leveling->rare->armours $tier->eves !gear_highlightedsize
 	SetFontSize 40
 	SetBackgroundColor 20 20 0 255
 
+#Hide # $type->endgame->conditionalhiders->crafting $tier->hideweaponsbytype !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	Rarity Normal Magic
+#	Class == "Bows" "Crossbows" "Daggers" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Sceptres" "Spears" "Staves" "Talismans" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+#	AreaLevel >= 65
+#	SetFontSize 18
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->arhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion 0
+#	BaseArmour > 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->hideweaponsbytype !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	Rarity Rare
+#	Class == "Bows" "Crossbows" "Daggers" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Sceptres" "Spears" "Staves" "Talismans" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+#	AreaLevel >= 65
+#	SetFontSize 18
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->arhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion 0
+#	BaseArmour > 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+
+Show # %D7 $type->ut->rare $tier->gear5a !exotics_btier
+	UnidentifiedItemTier >= 5
+	Rarity Rare
+	BaseType == "Bolting Quarterstaff" "Chiming Staff"
+	AreaLevel >= 65
+	SetFontSize 42
+
+Show # %D5 $type->ut->rare $tier->gear4b !exotics_ctier
+	UnidentifiedItemTier >= 4
+	Rarity Rare
+	BaseType == "Roaring Staff" "Razor Quarterstaff"
+	AreaLevel >= 65
+	SetFontSize 40
+
+Show # %D4 $type->ut->rare $tier->anyremaining4gear !exotics_ctier
+	UnidentifiedItemTier >= 4
+	Rarity Rare
+	AreaLevel >= 65
+	SetFontSize 38
+
+Show # %D6 $type->rr->jewellery $tier->t1 !gear_jewellery1
+	Rarity Rare
+	BaseType == "Amethyst Ring" "Breach Ring"
+	AreaLevel >= 65
+	SetFontSize 38
+
+Show # %D5 $type->rr->jewellery $tier->t2 !gear_jewellery1
+	Rarity Rare
+	BaseType == "Ruby Ring" "Gold Ring"
+	AreaLevel >= 65
+	SetFontSize 36
+
+Show # %D5 $type->rr $tier->t1_top !gear_highlightedsize
+	Rarity Rare
+	BaseType == "Bolting Quarterstaff" "Chiming Staff"
+	ItemLevel >= 82
+	AreaLevel >= 65
+	SetFontSize 38
+
+Show # %D4 $type->rr $tier->t2_other !gear_highlightedsize
+	Rarity Rare
+	BaseType == "Roaring Staff" "Razor Quarterstaff"
+	ItemLevel >= 65
+	AreaLevel >= 65
+	SetFontSize 34
+
+Hide # %H3 $type->currency $tier->e !currency_e
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Orb of Transmutation"
+	SetFontSize 40
+
+Hide # %H3 $type->sockets->general $tier->supplylow !currency_supply2
+	Class == "Augment"
+	BaseType == "Iron Rune" "Desert Rune"
+	SetFontSize 38
+
+Hide # %D4 $type->endgame->salvagable $tier->quality2armorany !itemproperty_salvage1
+	Quality >= 10
+	Rarity Normal Magic
+	AreaLevel >= 65
+	SetFontSize 34
+
 Show # $type->leveling->rare->weapons $tier->futureweapon
 	Class "Future Weapon"

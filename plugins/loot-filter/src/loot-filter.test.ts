@@ -62,7 +62,7 @@ describe("loot filter sections and names", () => {
     ];
     const sections = filterSections(tiers);
     assert.deepEqual(sections.map((section) => section.id), [
-      "currency", "uniques", "waystones", "fragments", "gems", "socketables", "jewels", "flasks", "gold", "campaign", "other",
+      "currency", "uniques", "waystones", "fragments", "gems", "socketables", "jewels", "flasks", "gold", "endgame_rares", "campaign", "other",
     ]);
     assert.equal(sections[0].merged, true);
     assert.equal(sections[5].merged, false);

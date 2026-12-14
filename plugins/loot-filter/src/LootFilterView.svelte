@@ -9,7 +9,7 @@
   import {
     changedTierKeys, filterSections, previewStyle, previewText, rulePreview, searchTiers,
     tagLabel, tierFamilies, tierKey, tierRowLabel,
-    type FilterState, type Fit, type Look, type Rule, type Settings, type Tier,
+    type EndgameFit, type EndgameHide, type FilterState, type Fit, type Look, type RareRank, type Rule, type Settings, type SsfMode, type TestResult, type Tier,
   } from "./loot-filter";
 
   const host = pluginHost("loot-filter");
@@ -29,6 +29,10 @@
   let workspaceHeight = $state(0);
   let editingName = $state<string | null>(null);
   let draft = $state<Rule | null>(null);
+  let rareQuery = $state("");
+  let rareOnlyChanged = $state(false);
+  let testInput = $state("");
+  let testResult = $state<TestResult | null>(null);
   let list = $state<HTMLDivElement>();
   let inspector = $state<HTMLElement>();
   let request = 0;
@@ -58,9 +62,42 @@
       changes: section.tiers.filter((tier) => changed.has(tierKey(tier))).length,
     })),
     { id: "rules", label: m.loot_filter_rules(), count: data?.settings.rules.length ?? 0, changes: data?.settings.rules.length ?? 0 },
+    { id: "changes", label: m.loot_filter_changes_tab(), count: data?.changes.length ?? 0, changes: data?.changes.length ?? 0 },
+    { id: "test", label: m.loot_filter_test_tab(), count: 0, changes: 0 },
     { ...sections[sections.length - 1], count: sections.at(-1)?.tiers.length ?? 0,
       changes: sections.at(-1)?.tiers.filter((tier) => changed.has(tierKey(tier))).length ?? 0 },
   ]);
+  const rareRanks: [RareRank, () => string][] = [
+    ["a", m.loot_filter_rank_a],
+    ["b", m.loot_filter_rank_b],
+    ["c", m.loot_filter_rank_c],
+    ["d", m.loot_filter_rank_d],
+    ["untiered", m.loot_filter_rank_untiered],
+    ["hide", m.loot_filter_rank_hide],
+  ];
+  const ssfFlags: [keyof Omit<SsfMode, "enabled">, () => string][] = [
+    ["keep_crafting_currency", m.loot_filter_ssf_currency],
+    ["keep_runes", m.loot_filter_ssf_runes],
+    ["keep_salvageable", m.loot_filter_ssf_salvageable],
+    ["keep_league_mats", m.loot_filter_ssf_league_mats],
+  ];
+  const endgameFlags: [keyof Omit<EndgameFit, "enabled">, () => string][] = [
+    ["prioritize_selected", m.loot_filter_ep_prioritize],
+    ["highlight_weapons", m.loot_filter_ep_highlight_weapons],
+    ["show_any_t4_t5", m.loot_filter_ep_show_t4_t5],
+    ["show_best_other_classes", m.loot_filter_ep_show_best_other],
+    ["hide_crafting_below_82", m.loot_filter_ep_hide_craft_82],
+    ["only_best_basetypes", m.loot_filter_ep_only_best],
+    ["hide_untiered_rares", m.loot_filter_ep_hide_untiered_rares],
+    ["hide_untiered_magics", m.loot_filter_ep_hide_untiered_magics],
+  ];
+  const filteredRareBases = $derived.by(() => {
+    const all = data?.rare_bases_catalog ?? [];
+    const term = rareQuery.trim().toLowerCase();
+    return all
+      .filter((entry) => (!rareOnlyChanged || entry.changed) && (!term || entry.name.toLowerCase().includes(term)))
+      .slice(0, 60);
+  });
   const active = $derived(navigation.find((section) => section.id === sectionId) ?? navigation[0]);
   const families = $derived(tierFamilies(
     (sections.find((section) => section.id === sectionId)?.tiers ?? [])
@@ -270,6 +307,101 @@
     void update({ build_fit: { ...fit, enabled: data.settings.build_fit.enabled, [kind]: selected } });
   }
 
+  function enableEndgameFit(enabled: boolean) {
+    if (!data) return;
+    const current = data.settings.endgame_fit;
+    const allOff = !current.prioritize_selected && !current.highlight_weapons && !current.show_any_t4_t5
+      && !current.show_best_other_classes && !current.hide_crafting_below_82 && !current.only_best_basetypes
+      && !current.hide_untiered_rares && !current.hide_untiered_magics;
+    const next: EndgameFit = enabled && allOff
+      ? {
+        enabled: true,
+        prioritize_selected: true,
+        highlight_weapons: true,
+        show_any_t4_t5: true,
+        show_best_other_classes: false,
+        hide_crafting_below_82: false,
+        only_best_basetypes: false,
+        hide_untiered_rares: false,
+        hide_untiered_magics: false,
+      }
+      : { ...current, enabled };
+    void update({ endgame_fit: next });
+  }
+
+  function toggleEndgameFlag(flag: keyof Omit<EndgameFit, "enabled">) {
+    if (!data) return;
+    const current = data.settings.endgame_fit;
+    void update({ endgame_fit: { ...current, enabled: true, [flag]: !current[flag] } });
+  }
+
+  function toggleEndgameHide(field: keyof EndgameHide, value: string) {
+    if (!data) return;
+    const current = data.settings.endgame_hide[field];
+    const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+    void update({ endgame_hide: { [field]: next } });
+  }
+
+  function hideNonBuildClasses() {
+    if (!data || !fit) return;
+    const slugToClass: Record<string, string> = {
+      bows: "Bows", crossbows: "Crossbows", daggers: "Daggers", onehandmaces: "One Hand Maces",
+      onehandswords: "One Hand Swords", quarterstaves: "Quarterstaves", quivers: "Quivers",
+      sceptres: "Sceptres", spears: "Spears", staves: "Staves", talismans: "Talismans",
+      traps: "Traps", twohandmaces: "Two Hand Maces", twohandswords: "Two Hand Swords", wands: "Wands",
+    };
+    const keptWeapons = new Set(fit.weapons.map((slug) => slugToClass[slug]).filter(Boolean));
+    const rare_weapons = keptWeapons.size ? data.endgame_weapon_classes.filter((cls) => !keptWeapons.has(cls)) : [];
+    const rare_armours = fit.armours.length ? data.detected.armours.filter((id) => !fit.armours.includes(id)) : [];
+    void update({ endgame_hide: { rare_weapons, rare_armours } });
+  }
+
+  function setRareBaseRank(name: string, defaultRank: RareRank, next: RareRank) {
+    void update({ rare_bases: { [name]: next === defaultRank ? null : next } });
+  }
+
+  function enableSsf(enabled: boolean) {
+    if (!data) return;
+    const current = data.settings.ssf;
+    const allOff = !current.keep_crafting_currency && !current.keep_runes && !current.keep_salvageable && !current.keep_league_mats;
+    const next: SsfMode = enabled && allOff
+      ? { enabled: true, keep_crafting_currency: true, keep_runes: true, keep_salvageable: true, keep_league_mats: true }
+      : { ...current, enabled };
+    void update({ ssf: next });
+  }
+
+  function toggleSsfFlag(flag: keyof Omit<SsfMode, "enabled">) {
+    if (!data) return;
+    const current = data.settings.ssf;
+    void update({ ssf: { ...current, enabled: true, [flag]: !current[flag] } });
+  }
+
+  async function runItemTest() {
+    if (!testInput.trim()) return;
+    busy = true;
+    error = "";
+    try {
+      await flushLooks();
+      testResult = await host.invoke<TestResult>("loot_filter_test", { item: testInput });
+    } catch (cause) {
+      error = String(cause);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function jumpToTestMatch() {
+    if (!data || !testResult || !testResult.matched) return;
+    if (testResult.rule_name) {
+      const rule = data.settings.rules.find((r) => r.name === testResult?.rule_name);
+      chooseSection("rules");
+      if (rule) editRule(rule);
+      return;
+    }
+    const target = data.groups.find((t) => t.type === testResult?.group && t.tier === testResult?.tier);
+    if (target) void jump(target, testResult.parsed.base_type);
+  }
+
   async function chooseFolder() {
     try {
       const folder = await open({ directory: true, multiple: false, title: m.loot_filter_choose_folder() });
@@ -436,6 +568,28 @@
           {/each}
         </fieldset>
       </FilterPopover>
+      <label class="fit-toggle" title={m.loot_filter_ssf_hint()}>
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={data.settings.ssf.enabled}
+          disabled={busy}
+          onchange={(event) => enableSsf(event.currentTarget.checked)}
+        />
+        {m.loot_filter_ssf()}
+      </label>
+      <FilterPopover label={m.loot_filter_ssf()} title={m.loot_filter_ssf_hint()}>
+        <fieldset class="fit-editor" disabled={busy}>
+          <p class="hint">{m.loot_filter_ssf_hint()}</p>
+          {#each ssfFlags as [flag, label]}
+            <label class="check-row">
+              <input type="checkbox" checked={data.settings.ssf[flag]} onchange={() => toggleSsfFlag(flag)} />
+              <span>{label()}</span>
+            </label>
+          {/each}
+        </fieldset>
+      </FilterPopover>
       <div class="save-actions">
         <button class="btn sm" disabled={busy} onclick={() => write(false)}>{m.loot_filter_save_game()}</button>
         <MoreMenu
@@ -520,14 +674,82 @@
               <Icon name="plus" size={12} />
               {m.loot_filter_add_rule()}
             </button>
-          {:else}
+          {:else if sectionId !== "changes" && sectionId !== "test"}
             <label class="hint changed-filter">
               <input type="checkbox" bind:checked={onlyChanged} />
               {m.loot_filter_only_changed()}
             </label>
           {/if}
         </div>
-        {#if sectionId === "rules"}
+        {#if sectionId === "changes"}
+          <div class="rule-list">
+            <button class="btn sm ghost" onclick={ask}>
+              <Icon name="chat-text" size={14} />
+              {m.loot_filter_ask()}
+            </button>
+            {#each data.changes as entry (entry.id)}
+              <div class="change-row">
+                <div class="change-info">
+                  <strong>{entry.label}</strong>
+                  <span class="hint">{entry.detail}</span>
+                </div>
+                <button class="btn sm ghost" disabled={busy} onclick={() => update(entry.reset_patch)}>
+                  {m.loot_filter_reset()}
+                </button>
+              </div>
+            {:else}
+              <p class="hint">{m.loot_filter_no_changes()}</p>
+            {/each}
+          </div>
+        {:else if sectionId === "test"}
+          <div class="rule-list">
+            <p class="hint">{m.loot_filter_test_hint()}</p>
+            <textarea
+              class="input test-input"
+              rows="8"
+              bind:value={testInput}
+              placeholder={"Item Class: Staves\nRarity: Rare\nRoaring Staff\n--------\nItem Level: 66"}
+              disabled={busy}
+            ></textarea>
+            <div class="chips">
+              <button class="btn sm" disabled={busy || !testInput.trim()} onclick={runItemTest}>
+                {m.loot_filter_test_run()}
+              </button>
+              {#if testResult?.matched}
+                <button class="btn sm ghost" onclick={jumpToTestMatch}>
+                  {m.loot_filter_test_jump()}
+                </button>
+              {/if}
+            </div>
+            {#if testResult}
+              <div class="test-card">
+                {#if testResult.matched}
+                  <div class="test-header">
+                    <strong>{testResult.action}</strong>
+                    <span class="drop" style={previewStyle(testResult.look)}>
+                      {testResult.parsed.base_type || testResult.parsed.class || m.loot_filter_rule_preview()}
+                    </span>
+                  </div>
+                  <p class="hint">
+                    {testResult.rule_name
+                      ? `${m.loot_filter_rules()}: ${testResult.rule_name}`
+                      : `${testResult.group} · ${testResult.tier}`}
+                  </p>
+                {:else}
+                  <p class="hint">{m.loot_filter_test_no_match()}</p>
+                {/if}
+                <p class="hint">
+                  {[
+                    testResult.parsed.class,
+                    testResult.parsed.rarity,
+                    testResult.parsed.base_type,
+                    testResult.parsed.item_level ? `ilvl ${testResult.parsed.item_level}` : "",
+                  ].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+            {/if}
+          </div>
+        {:else if sectionId === "rules"}
           <div class="rule-list">
             <button class="btn sm ghost" onclick={ask}>
               <Icon name="chat-text" size={14} />
@@ -557,6 +779,139 @@
             onkeydown={listKeys}
             bind:this={list}
           >
+            {#if sectionId === "endgame_rares"}
+              <div class="endgame-panel">
+                <div class="panel-block">
+                  <div class="panel-head">
+                    <label class="fit-toggle">
+                      <input
+                        class="switch"
+                        type="checkbox"
+                        role="switch"
+                        checked={data.settings.endgame_fit.enabled}
+                        disabled={busy}
+                        onchange={(event) => enableEndgameFit(event.currentTarget.checked)}
+                      />
+                      <strong>{m.loot_filter_endgame_presets()}</strong>
+                    </label>
+                    <span class="hint">{m.loot_filter_endgame_presets_hint()}</span>
+                  </div>
+                  <div class="chips">
+                    {#each endgameFlags as [flag, label]}
+                      <button
+                        class="btn sm"
+                        class:active={data.settings.endgame_fit.enabled && data.settings.endgame_fit[flag]}
+                        aria-pressed={data.settings.endgame_fit.enabled && data.settings.endgame_fit[flag]}
+                        disabled={busy}
+                        onclick={() => toggleEndgameFlag(flag)}
+                      >
+                        {label()}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="panel-block">
+                  <div class="panel-head">
+                    <strong>{m.loot_filter_endgame_hide_title()}</strong>
+                    <button class="btn sm ghost" disabled={busy} onclick={hideNonBuildClasses}>
+                      {m.loot_filter_match_build_fit()}
+                    </button>
+                  </div>
+                  <span class="hint">{m.loot_filter_hide_rare_weapons()}</span>
+                  <div class="chips">
+                    {#each data.endgame_weapon_classes as cls}
+                      <button
+                        class="btn sm"
+                        class:active={data.settings.endgame_hide.rare_weapons.includes(cls)}
+                        aria-pressed={data.settings.endgame_hide.rare_weapons.includes(cls)}
+                        disabled={busy}
+                        onclick={() => toggleEndgameHide("rare_weapons", cls)}
+                      >
+                        {cls}
+                      </button>
+                    {/each}
+                  </div>
+                  <span class="hint">{m.loot_filter_hide_rare_armours()}</span>
+                  <div class="chips">
+                    {#each data.detected.armours as armour}
+                      <button
+                        class="btn sm"
+                        class:active={data.settings.endgame_hide.rare_armours.includes(armour)}
+                        aria-pressed={data.settings.endgame_hide.rare_armours.includes(armour)}
+                        disabled={busy}
+                        onclick={() => toggleEndgameHide("rare_armours", armour)}
+                      >
+                        {tagLabel(armour)}
+                      </button>
+                    {/each}
+                  </div>
+                  <span class="hint">{m.loot_filter_hide_crafting_weapons()}</span>
+                  <div class="chips">
+                    {#each data.endgame_weapon_classes as cls}
+                      <button
+                        class="btn sm"
+                        class:active={data.settings.endgame_hide.crafting_weapons.includes(cls)}
+                        aria-pressed={data.settings.endgame_hide.crafting_weapons.includes(cls)}
+                        disabled={busy}
+                        onclick={() => toggleEndgameHide("crafting_weapons", cls)}
+                      >
+                        {cls}
+                      </button>
+                    {/each}
+                  </div>
+                  <span class="hint">{m.loot_filter_hide_crafting_armours()}</span>
+                  <div class="chips">
+                    {#each data.detected.armours as armour}
+                      <button
+                        class="btn sm"
+                        class:active={data.settings.endgame_hide.crafting_armours.includes(armour)}
+                        aria-pressed={data.settings.endgame_hide.crafting_armours.includes(armour)}
+                        disabled={busy}
+                        onclick={() => toggleEndgameHide("crafting_armours", armour)}
+                      >
+                        {tagLabel(armour)}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="panel-block">
+                  <div class="panel-head">
+                    <strong>{m.loot_filter_rare_bases_title()}</strong>
+                    <label class="hint changed-filter">
+                      <input type="checkbox" bind:checked={rareOnlyChanged} />
+                      {m.loot_filter_only_changed()}
+                    </label>
+                  </div>
+                  <input
+                    class="input"
+                    type="search"
+                    placeholder={m.loot_filter_rare_bases_search()}
+                    aria-label={m.loot_filter_rare_bases_search()}
+                    bind:value={rareQuery}
+                  />
+                  <div class="rare-base-list">
+                    {#each filteredRareBases as entry (entry.name)}
+                      <div class="rare-base-row" class:changed={entry.changed}>
+                        <span class="rare-base-name">{entry.name}</span>
+                        <div class="segments" role="group" aria-label={entry.name}>
+                          {#each rareRanks as [rankId, rankText]}
+                            <button
+                              class="btn sm"
+                              class:active={entry.rank === rankId}
+                              aria-pressed={entry.rank === rankId}
+                              disabled={busy}
+                              onclick={() => setRareBaseRank(entry.name, entry.default_rank, rankId)}
+                            >
+                              {rankText()}
+                            </button>
+                          {/each}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+            {/if}
             {#each families as family (family.type)}
               {@const count = family.tiers.filter((tier) => changed.has(tierKey(tier))).length}
               <div class="family" role="row">
@@ -631,7 +986,7 @@
             oncancel={() => draft = null}
             onremove={editingName ? removeRule : undefined}
           />
-        {:else if selected && sectionId !== "rules"}
+        {:else if selected && sectionId !== "rules" && sectionId !== "changes" && sectionId !== "test"}
           <h2>{tierRowLabel(selected, true)}</h2>
           <FilterPreview look={selected.look} text={previewText(selected)} hidden={!selected.shown} />
           <div>
@@ -1077,6 +1432,87 @@
   }
   .chips {
     flex-wrap: wrap;
+  }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-sm);
+    margin-bottom: 6px;
+  }
+  .change-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px;
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-1);
+  }
+  .change-info {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .test-input {
+    width: 100%;
+    font-family: monospace;
+  }
+  .test-card {
+    display: grid;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-1);
+    background: var(--bg-1);
+  }
+  .test-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .endgame-panel {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border-bottom: 1px solid var(--line-1);
+    background: var(--bg-1);
+  }
+  .panel-block {
+    display: grid;
+    gap: 8px;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .rare-base-list {
+    max-height: 240px;
+    overflow: auto;
+    display: grid;
+    gap: 4px;
+  }
+  .rare-base-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px;
+    border-left: 2px solid transparent;
+    border-bottom: 1px solid var(--line-1);
+  }
+  .rare-base-row.changed {
+    border-left-color: var(--accent);
+  }
+  .rare-base-name {
+    font-size: var(--fs-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .save-settings,
   .save-settings label {
