@@ -75,6 +75,7 @@ export type TestResult = {
   group: string;
   tier: string;
   section: FilterSectionId;
+  conditions: string[];
   look: Look;
   parsed: ParsedItem;
 };

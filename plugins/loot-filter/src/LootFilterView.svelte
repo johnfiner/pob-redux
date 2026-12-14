@@ -414,6 +414,31 @@
     if (target) void jump(target, testResult.parsed.base_type);
   }
 
+  async function applyTestQuickPatch(patch: Record<string, unknown>) {
+    await update(patch);
+    if (!error) await runItemTest();
+  }
+
+  async function hideTestedClass() {
+    if (!data || !testResult) return;
+    const { class: cls, rarity } = testResult.parsed;
+    if (!cls) return;
+    if (data.endgame_weapon_classes.includes(cls) && rarity === "Rare") {
+      const next = [...new Set([...data.settings.endgame_hide.rare_weapons, cls])];
+      await applyTestQuickPatch({ endgame_hide: { rare_weapons: next } });
+      return;
+    }
+    if (data.endgame_weapon_classes.includes(cls) && (rarity === "Normal" || rarity === "Magic")) {
+      const next = [...new Set([...data.settings.endgame_hide.crafting_weapons, cls])];
+      await applyTestQuickPatch({ endgame_hide: { crafting_weapons: next } });
+      return;
+    }
+    const name = `Hide ${rarity} ${cls}`;
+    const existing = data.settings.rules.some((r) => r.name === name);
+    const rule: Rule = { name, action: "hide", base_types: [], classes: [cls], rarity: rarity || null, min_item_level: null, look: {} };
+    await applyTestQuickPatch({ rules: existing ? { replace: [rule] } : { add: [rule] } });
+  }
+
   async function chooseFolder() {
     try {
       const folder = await open({ directory: true, multiple: false, title: m.loot_filter_choose_folder() });
@@ -765,6 +790,7 @@
               {/if}
             </div>
             {#if testResult}
+              {@const matchedBase = data.rare_bases_catalog.find((b) => b.name === testResult?.parsed.base_type)}
               <div class="test-card">
                 {#if testResult.matched}
                   <div class="test-header">
@@ -778,6 +804,57 @@
                       ? `${m.loot_filter_rules()}: ${testResult.rule_name}`
                       : `${testResult.group} · ${testResult.tier}`}
                   </p>
+                  {#if testResult.conditions.length}
+                    <div class="test-conds">
+                      <span class="hint">{m.loot_filter_test_conditions()}:</span>
+                      <div class="base-types">
+                        {#each testResult.conditions as cond}
+                          <span>{cond}</span>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                  <div class="chips">
+                    {#if testResult.rule_name}
+                      <button class="btn sm ghost" disabled={busy} onclick={jumpToTestMatch}>
+                        {m.loot_filter_edit()}
+                      </button>
+                      <button
+                        class="btn sm ghost"
+                        disabled={busy}
+                        onclick={() => applyTestQuickPatch({ rules: { remove: [testResult?.rule_name] } })}
+                      >
+                        {m.loot_filter_test_remove_rule()}
+                      </button>
+                    {:else if testResult.group && testResult.tier}
+                      {@const key = `${testResult.group}|${testResult.tier}`}
+                      {@const isShown = testResult.action !== "Hide"}
+                      <button
+                        class="btn sm"
+                        disabled={busy}
+                        onclick={() => applyTestQuickPatch({ tiers: { [key]: { show: !isShown } } })}
+                      >
+                        {isShown ? m.loot_filter_test_hide_tier() : m.loot_filter_test_show_tier()}
+                      </button>
+                      <button class="btn sm ghost" disabled={busy} onclick={jumpToTestMatch}>
+                        {m.loot_filter_test_jump()}
+                      </button>
+                    {/if}
+                    {#if testResult.action !== "Hide" && matchedBase && testResult.parsed.rarity === "Rare"}
+                      <button
+                        class="btn sm ghost"
+                        disabled={busy}
+                        onclick={() => applyTestQuickPatch({ rare_bases: { [matchedBase.name]: "hide" } })}
+                      >
+                        {m.loot_filter_test_hide_base({ name: matchedBase.name })}
+                      </button>
+                    {/if}
+                    {#if testResult.action !== "Hide" && testResult.parsed.class}
+                      <button class="btn sm ghost" disabled={busy} onclick={hideTestedClass}>
+                        {m.loot_filter_test_hide_class({ rarity: testResult.parsed.rarity, cls: testResult.parsed.class })}
+                      </button>
+                    {/if}
+                  </div>
                 {:else}
                   <p class="hint">{m.loot_filter_test_no_match()}</p>
                 {/if}
@@ -1532,6 +1609,10 @@
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
+  }
+  .test-conds {
+    display: grid;
+    gap: 4px;
   }
   .endgame-panel {
     display: grid;

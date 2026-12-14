@@ -233,5 +233,11 @@
   "loot_filter_test_run": "Test item",
   "loot_filter_test_jump": "Open matched tier",
   "loot_filter_test_no_match": "No rule matched (game default: Show).",
-  "loot_filter_test_area_level": "Area level (blank = use item level)"
+  "loot_filter_test_area_level": "Area level (blank = use item level)",
+  "loot_filter_test_conditions": "Matched conditions",
+  "loot_filter_test_hide_tier": "Hide this tier",
+  "loot_filter_test_show_tier": "Show this tier",
+  "loot_filter_test_hide_base": "Hide BaseType “{name}”",
+  "loot_filter_test_hide_class": "Hide all {rarity} {cls}",
+  "loot_filter_test_remove_rule": "Remove rule"
 }

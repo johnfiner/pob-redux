@@ -1198,8 +1198,14 @@ pub struct ParsedItem {
     pub base_armour: u32,
     pub base_evasion: u32,
     pub base_energy_shield: u32,
+    pub stack_size: u32,
+    pub waystone_tier: u8,
+    pub gem_level: u8,
+    pub identified: bool,
     pub corrupted: bool,
+    pub twice_corrupted: bool,
     pub mirrored: bool,
+    pub enchanted: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1210,6 +1216,7 @@ pub struct TestResult {
     pub group: String,
     pub tier: String,
     pub section: &'static str,
+    pub conditions: Vec<String>,
     pub look: Look,
     pub parsed: ParsedItem,
 }
@@ -1220,7 +1227,11 @@ fn parse_first_u32(s: &str) -> Option<u32> {
 }
 
 pub fn parse_item_text(text: &str, area_level_override: Option<u8>) -> ParsedItem {
-    let mut item = ParsedItem::default();
+    let mut item = ParsedItem {
+        identified: true,
+        stack_size: 1,
+        ..ParsedItem::default()
+    };
     let mut header_lines: Vec<&str> = Vec::new();
     let mut past_first_sep = false;
     for raw in text.lines() {
@@ -1246,16 +1257,29 @@ pub fn parse_item_text(text: &str, area_level_override: Option<u8>) -> ParsedIte
             item.sockets = v.split_whitespace().count().min(255) as u8;
         } else if let Some(v) = line.strip_prefix("Unidentified Tier:").or_else(|| line.strip_prefix("Tier:")) {
             item.unidentified_tier = parse_first_u32(v).unwrap_or(0).min(255) as u8;
+        } else if let Some(v) = line.strip_prefix("Stack Size:") {
+            item.stack_size = parse_first_u32(v).unwrap_or(1);
+        } else if let Some(v) = line.strip_prefix("Waystone Tier:") {
+            item.waystone_tier = parse_first_u32(v).unwrap_or(0).min(255) as u8;
+        } else if let Some(v) = line.strip_prefix("Level:") {
+            item.gem_level = parse_first_u32(v).unwrap_or(0).min(255) as u8;
         } else if let Some(v) = line.strip_prefix("Armour:") {
             item.base_armour = parse_first_u32(v).unwrap_or(0);
         } else if let Some(v) = line.strip_prefix("Evasion Rating:") {
             item.base_evasion = parse_first_u32(v).unwrap_or(0);
         } else if let Some(v) = line.strip_prefix("Energy Shield:") {
             item.base_energy_shield = parse_first_u32(v).unwrap_or(0);
+        } else if line == "Unidentified" {
+            item.identified = false;
         } else if line == "Corrupted" {
+            item.corrupted = true;
+        } else if line == "Twice Corrupted" {
+            item.twice_corrupted = true;
             item.corrupted = true;
         } else if line == "Mirrored" {
             item.mirrored = true;
+        } else if line.contains("(enchant)") {
+            item.enchanted = true;
         }
     }
     if let Some(last) = header_lines.last() {
@@ -1286,7 +1310,7 @@ fn eval_cmp_u32(val: u32, tokens: &[&str]) -> bool {
         ["<=", n] => n.parse::<u32>().is_ok_and(|x| val <= x),
         [">", n] => n.parse::<u32>().is_ok_and(|x| val > x),
         ["<", n] => n.parse::<u32>().is_ok_and(|x| val < x),
-        _ => true,
+        _ => false,
     }
 }
 
@@ -1305,13 +1329,13 @@ fn eval_rarity(item_rarity: &str, tokens: &[&str]) -> bool {
             "<=" => val <= target,
             ">" => val > target,
             "<" => val < target,
-            _ => true,
+            _ => false,
         };
     }
     tokens.iter().any(|t| *t == item_rarity)
 }
 
-fn eval_string_list(item_val: &str, line: &str) -> bool {
+fn eval_string_list(item_val: &str, line: &str, allow_magic_affix_match: bool) -> bool {
     if item_val.is_empty() {
         return false;
     }
@@ -1322,7 +1346,44 @@ fn eval_string_list(item_val: &str, line: &str) -> bool {
         let rest: Vec<&str> = code.split_whitespace().skip(1).filter(|t| *t != "==" && *t != "=").collect();
         return rest.iter().any(|v| if exact { item_val == *v } else { item_val.contains(v) });
     }
-    vals.iter().any(|v| if exact { item_val == v } else { item_val.contains(v.as_str()) })
+    vals.iter().any(|v| {
+        if exact && !allow_magic_affix_match {
+            item_val == v
+        } else {
+            item_val == v || item_val.contains(v.as_str())
+        }
+    })
+}
+
+fn eval_bool(actual: bool, args: &[&str]) -> bool {
+    args.first().is_some_and(|v| (*v == "True") == actual)
+}
+
+fn is_display_directive(dir: &str) -> bool {
+    dir.starts_with("Set")
+        || dir.starts_with("Play")
+        || dir.starts_with("CustomAlertSound")
+        || matches!(dir, "MinimapIcon" | "DisableDropSound" | "EnableDropSound" | "AlwaysShow" | "Continue")
+}
+
+fn summarize_condition_line(line: &str, parsed: &ParsedItem) -> Option<String> {
+    let code = line.split('#').next().unwrap_or("").trim();
+    if code.is_empty() {
+        return None;
+    }
+    let dir = code.split_whitespace().next().unwrap_or("");
+    if is_display_directive(dir) {
+        return None;
+    }
+    if matches!(dir, "BaseType" | "Class") {
+        let vals = quoted_values(code);
+        if vals.len() > 3 {
+            let target = if dir == "BaseType" { &parsed.base_type } else { &parsed.class };
+            let matched = vals.iter().find(|v| target == *v || target.contains(v.as_str())).map(String::as_str).unwrap_or(&vals[0]);
+            return Some(format!("{dir} == \"{matched}\" (+{} others)", vals.len() - 1));
+        }
+    }
+    Some(code.to_string())
 }
 
 fn merge_look(base: &mut Look, overlay: &Look) {
@@ -1337,6 +1398,7 @@ fn merge_look(base: &mut Look, overlay: &Look) {
 
 pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> TestResult {
     let parsed = parse_item_text(item_text, area_level);
+    let magic_id = parsed.identified && parsed.rarity == "Magic";
     let lines: Vec<&str> = effective.split_inclusive('\n').collect();
     let mut accumulated_look = Look::default();
     for block in blocks(&lines) {
@@ -1353,8 +1415,9 @@ pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> Te
             let args = &tokens[1..];
             let ok = match dir {
                 "Continue" => { is_continue = true; true }
-                "Class" => eval_string_list(&parsed.class, code),
-                "BaseType" => eval_string_list(&parsed.base_type, code),
+                d if is_display_directive(d) => true,
+                "Class" => eval_string_list(&parsed.class, code, false),
+                "BaseType" => eval_string_list(&parsed.base_type, code, magic_id),
                 "Rarity" => eval_rarity(&parsed.rarity, args),
                 "ItemLevel" => eval_cmp_u32(parsed.item_level as u32, args),
                 "AreaLevel" => eval_cmp_u32(parsed.area_level as u32, args),
@@ -1364,10 +1427,15 @@ pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> Te
                 "BaseArmour" => eval_cmp_u32(parsed.base_armour, args),
                 "BaseEvasion" => eval_cmp_u32(parsed.base_evasion, args),
                 "BaseEnergyShield" => eval_cmp_u32(parsed.base_energy_shield, args),
-                "Corrupted" => args.first().is_some_and(|v| (*v == "True") == parsed.corrupted),
-                "Mirrored" => args.first().is_some_and(|v| (*v == "True") == parsed.mirrored),
-                "StackSize" | "WaystoneTier" | "GemLevel" | "HasExplicitMod" | "EnchantmentPassiveNode" | "LinkedSockets" | "Height" | "Width" => false,
-                _ => true,
+                "StackSize" => eval_cmp_u32(parsed.stack_size, args),
+                "WaystoneTier" => eval_cmp_u32(parsed.waystone_tier as u32, args),
+                "GemLevel" => eval_cmp_u32(parsed.gem_level as u32, args),
+                "Identified" => eval_bool(parsed.identified, args),
+                "Corrupted" => eval_bool(parsed.corrupted, args),
+                "TwiceCorrupted" => eval_bool(parsed.twice_corrupted, args),
+                "Mirrored" => eval_bool(parsed.mirrored, args),
+                "AnyEnchantment" => eval_bool(parsed.enchanted, args),
+                _ => false,
             };
             if !ok {
                 matches = false;
@@ -1385,6 +1453,7 @@ pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> Te
         let act = action(slice[0]).unwrap_or("Show").to_string();
         let rule_name = slice[0].split_once("# PoB Redux:").map(|(_, name)| name.trim().to_string());
         let section = if block.group.is_empty() { "other" } else { section_id(&block.group) };
+        let conditions = slice[1..].iter().filter_map(|l| summarize_condition_line(l, &parsed)).collect();
         return TestResult {
             matched: true,
             action: act,
@@ -1392,6 +1461,7 @@ pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> Te
             group: block.group,
             tier: block.tier,
             section,
+            conditions,
             look: accumulated_look,
             parsed,
         };
@@ -1403,6 +1473,7 @@ pub fn test_item(effective: &str, item_text: &str, area_level: Option<u8>) -> Te
         group: String::new(),
         tier: String::new(),
         section: "other",
+        conditions: Vec::new(),
         look: accumulated_look,
         parsed,
     }
@@ -2681,5 +2752,20 @@ mod tests {
             reset = patch_settings(reset, entry.reset_patch).unwrap();
         }
         assert!(summarize_changes(SAMPLE, &reset).is_empty());
+    }
+
+    #[test]
+    fn simulator_rejects_twice_corrupted_and_explains_matched_conditions() {
+        let boots = "Item Class: Boots\nRarity: Magic\nTotemic Greaves of the Thunderhead\n--------\nArmour: 230\n--------\nRequires: Level 61, 81 (unmet) Str\n--------\nItem Level: 66\n--------\n+25% to Lightning Resistance\n";
+        let filter = "Show # $type->exotic->state $tier->twicecorruptedmagic\n\tTwiceCorrupted True\n\tRarity Magic\n\tSetFontSize 42\n\nHide # $type->hidelayer $tier->magic\n\tRarity Magic\n\tAreaLevel >= 65\n\tSetFontSize 18\n";
+        let res = test_item(filter, boots, None);
+        assert!(res.matched);
+        assert_eq!(res.action, "Hide");
+        assert_eq!(res.group, "hidelayer");
+        assert_eq!(res.tier, "magic");
+        assert!(res.parsed.identified);
+        assert!(!res.parsed.twice_corrupted);
+        assert!(res.conditions.iter().any(|c| c == "Rarity Magic"));
+        assert!(res.conditions.iter().any(|c| c == "AreaLevel >= 65"));
     }
 }

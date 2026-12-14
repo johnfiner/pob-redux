@@ -233,5 +233,11 @@
   "loot_filter_test_run": "Eşyayı test et",
   "loot_filter_test_jump": "Eşleşen kademeyi aç",
   "loot_filter_test_no_match": "Eşleşen kural yok (oyun varsayılanı: Göster).",
-  "loot_filter_test_area_level": "Bölge seviyesi (boş = eşya seviyesi)"
+  "loot_filter_test_area_level": "Bölge seviyesi (boş = eşya seviyesi)",
+  "loot_filter_test_conditions": "Eşleşen koşullar",
+  "loot_filter_test_hide_tier": "Bu kademeyi gizle",
+  "loot_filter_test_show_tier": "Bu kademeyi göster",
+  "loot_filter_test_hide_base": "Taban türünü gizle: “{name}”",
+  "loot_filter_test_hide_class": "Tüm {rarity} {cls} gizle",
+  "loot_filter_test_remove_rule": "Kuralı kaldır"
 }
