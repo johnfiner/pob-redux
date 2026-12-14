@@ -162,7 +162,7 @@ pub(crate) async fn auth(spec: &Spec, launch: &Launch, status: &mut AgentStatus)
         }
         Check::Session => {
             let temp = std::env::temp_dir();
-            let probe = open(spec, launch, &temp, json!([]), Vec::new(), false);
+            let probe = open(spec, launch, &temp, json!([]), Vec::new(), false, Default::default());
             let Ok(opened) = tokio::time::timeout(Duration::from_secs(60), probe).await else { return };
             match opened {
                 Ok((conn, session)) => {
@@ -254,7 +254,7 @@ fn is_allowed_mcp_call(call: &Value, allowed: &[String]) -> bool {
     })
 }
 
-fn handler(allowed: Vec<String>) -> Handler {
+fn handler(allowed: Vec<String>, denied: std::sync::Arc<std::sync::Mutex<Option<String>>>) -> Handler {
     Box::new(move |method, params| {
         let method = method.trim_start_matches('_');
         match method {
@@ -264,6 +264,16 @@ fn handler(allowed: Vec<String>) -> Handler {
                 let id = if ours {
                     option_id(&options, ["allow_once", "allow_always"], "allow-once")
                 } else {
+                    let call = &params["toolCall"];
+                    let label = call["name"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| call["title"].as_str().filter(|s| !s.is_empty()))
+                        .unwrap_or("unknown tool")
+                        .to_string();
+                    if let Ok(mut slot) = denied.lock() {
+                        *slot = Some(label);
+                    }
                     option_id(&options, ["reject_once", "reject_always"], "reject-once")
                 };
                 json!({ "result": { "outcome": { "outcome": "selected", "optionId": id } } })
@@ -285,13 +295,21 @@ pub(crate) fn signed_out(spec: &Spec) -> String {
 
 /// Start the agent and open a session; the reply also lists its models. Listing
 /// models skips `authenticate`, which for some agents opens a browser sign-in.
-async fn open(spec: &Spec, launch: &Launch, cwd: &std::path::Path, mcp: Value, allowed: Vec<String>, sign_in: bool) -> Result<(Conn, Value), String> {
+async fn open(
+    spec: &Spec,
+    launch: &Launch,
+    cwd: &std::path::Path,
+    mcp: Value,
+    allowed: Vec<String>,
+    sign_in: bool,
+    denied: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+) -> Result<(Conn, Value), String> {
     let mut cmd = launch.command();
     cmd.current_dir(cwd).args(spec.args);
     for (k, v) in spec.env {
         cmd.env(k, v);
     }
-    let conn = Conn::spawn(cmd, spec.name, true, handler(allowed))?;
+    let conn = Conn::spawn(cmd, spec.name, true, handler(allowed, denied))?;
     let init = conn
         .rpc
         .request_for(
@@ -401,7 +419,7 @@ fn effort_option(session: &Value) -> (Vec<String>, Option<String>) {
 }
 
 pub(crate) async fn models(spec: &Spec, launch: &Launch) -> Result<Vec<ModelInfo>, String> {
-    let (conn, session) = open(spec, launch, &std::env::temp_dir(), json!([]), Vec::new(), false).await?;
+    let (conn, session) = open(spec, launch, &std::env::temp_dir(), json!([]), Vec::new(), false, Default::default()).await?;
     let (mut models, _) = model_choices(&session);
     if models.is_empty() {
         if let Some(method) = spec.list_models {
@@ -437,6 +455,7 @@ pub(crate) struct Proc {
     effort: Option<String>,
     fast: Option<bool>,
     primed: bool,
+    denied: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Proc {
@@ -447,10 +466,11 @@ impl Proc {
             "url": s.mcp_url,
             "headers": [{ "name": "Authorization", "value": format!("Bearer {}", s.mcp_token) }],
         }]);
-        let (conn, session) = open(spec, launch, &s.dir, mcp, allowed, true).await?;
+        let denied = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (conn, session) = open(spec, launch, &s.dir, mcp, allowed, true, denied.clone()).await?;
         let id = session["sessionId"].as_str().ok_or_else(|| format!("{} did not open a session", spec.name))?.to_string();
         let current = current_model(&session);
-        Ok(Self { conn, session: id, choices: session, model: current, effort: None, fast: None, primed: false })
+        Ok(Self { conn, session: id, choices: session, model: current, effort: None, fast: None, primed: false, denied })
     }
 
     /// Apply the chosen model and effort where the agent offers them.
@@ -542,14 +562,18 @@ impl Proc {
         let params = json!({ "sessionId": self.session, "prompt": [{ "type": "text", "text": text }] });
         let mut prompt = Box::pin(async move { rpc.request_for("session/prompt", params, None).await });
         let mut in_text = false;
+        let mut emitted_text = false;
         let mut message: Option<String> = None;
         let mut stopping: Option<tokio::time::Instant> = None;
+        if let Ok(mut slot) = self.denied.lock() {
+            *slot = None;
+        }
         loop {
             let deadline = stopping.map(|t| t + Duration::from_secs(15));
             tokio::select! {
                 out = &mut prompt => {
                     while let Ok(msg) = self.conn.events.try_recv() {
-                        self.update(s, &msg, &mut in_text, &mut message);
+                        self.update(s, &msg, &mut in_text, &mut emitted_text, &mut message);
                     }
                     let out = match out {
                         Ok(v) => v,
@@ -569,14 +593,23 @@ impl Proc {
                         let n = |k: &str| u[k].as_u64().unwrap_or(0);
                         s.gate.emit(AgentEvent::Usage { input: n("inputTokens"), output: n("outputTokens"), cache_read: n("cachedReadTokens"), cache_write: n("cachedWriteTokens") });
                     }
-                    return Self::finish(s, out["stopReason"].as_str().unwrap_or("end_turn"), stopping.is_some());
+                    let outcome = Self::finish(s, out["stopReason"].as_str().unwrap_or("end_turn"), stopping.is_some())?;
+                    if matches!(outcome, Outcome::Done) && !emitted_text {
+                        let blocked = self.denied.lock().ok().and_then(|mut g| g.take());
+                        let notice = match blocked {
+                            Some(tool) => format!("Blocked non-PoB tool call ({tool}), so the agent stopped without replying. Ask it to use only PoB Redux tools."),
+                            None => "The agent finished thinking without sending a reply.".into(),
+                        };
+                        s.gate.emit(AgentEvent::Notice { message: notice });
+                    }
+                    return Ok(outcome);
                 }
                 msg = self.conn.events.recv() => match msg {
                     Some(msg) if msg["method"].as_str().is_some_and(|m| m.trim_start_matches('_') == "x.ai/session/prompt_complete")
                         && msg["params"]["sessionId"].as_str().is_none_or(|id| id == self.session) => {
                         return Self::finish(s, msg["params"]["stopReason"].as_str().unwrap_or("end_turn"), stopping.is_some());
                     }
-                    Some(msg) => self.update(s, &msg, &mut in_text, &mut message),
+                    Some(msg) => self.update(s, &msg, &mut in_text, &mut emitted_text, &mut message),
                     None => return Err(self.conn.explain("the agent stopped".into())),
                 },
                 _ = stop.changed(), if stopping.is_none() => {
@@ -593,7 +626,7 @@ impl Proc {
         }
     }
 
-    fn update(&mut self, s: &Session, msg: &Value, in_text: &mut bool, message: &mut Option<String>) {
+    fn update(&mut self, s: &Session, msg: &Value, in_text: &mut bool, emitted_text: &mut bool, message: &mut Option<String>) {
         if msg["method"] != "session/update" || msg["params"]["sessionId"].as_str().is_some_and(|id| id != self.session) {
             return;
         }
@@ -606,6 +639,9 @@ impl Proc {
                     s.gate.emit(AgentEvent::TextStart);
                 }
                 *in_text = true;
+                if !t.trim().is_empty() {
+                    *emitted_text = true;
+                }
                 *message = id;
                 s.gate.emit(AgentEvent::Text { text: t.to_string() });
             }
@@ -631,7 +667,8 @@ mod tests {
 
     #[test]
     fn permission_is_granted_only_for_our_tools() {
-        let h = super::handler(vec!["get_stats".into()]);
+        let denied = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let h = super::handler(vec!["get_stats".into()], denied.clone());
         let options = json!([
             { "optionId": "a", "kind": "allow_once" },
             { "optionId": "r", "kind": "reject_once" },

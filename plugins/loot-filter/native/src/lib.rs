@@ -27,6 +27,15 @@ pub const ENDGAME_WEAPON_CLASSES: &[&str] = &[
     "Quarterstaves", "Quivers", "Sceptres", "Spears", "Staves", "Talismans",
     "Traps", "Two Hand Maces", "Two Hand Swords", "Wands",
 ];
+pub const POE2_CLASSES: &[&str] = &[
+    "Amulets", "Augment", "Belts", "Body Armours", "Boots", "Bows", "Bucklers", "Charms", "Coin",
+    "Crest Shields", "Crossbows", "Daggers", "Expedition Logbook", "Fishing Rods", "Foci", "Gloves",
+    "Helmets", "Incubators", "Instance Local Items", "Jewels", "Life Flasks", "Mana Flasks",
+    "Map Fragments", "Omen", "One Hand Maces", "One Hand Swords", "Pinnacle Keys", "Quarterstaves",
+    "Quest Items", "Quivers", "Rings", "Sceptres", "Skill Gems", "Spears", "Stackable Currency",
+    "Staves", "Support Gems", "Tablet", "Talismans", "Targes", "Tower Shields", "Traps",
+    "Two Hand Maces", "Two Hand Swords", "Vault Keys", "Wands", "Waystones", "Wombgifts",
+];
 pub const RARE_RANKS: &[&str] = &["a", "b", "c", "d", "untiered", "hide"];
 pub const ARMOURS: &[&str] = &["ar", "ev", "es", "arev", "ares", "eves"];
 pub const CLASSES: &[&str] = &[
@@ -276,6 +285,29 @@ impl Settings {
             }
             if rule.rarity.as_ref().is_some_and(|s| !["Normal", "Magic", "Rare", "Unique"].contains(&s.as_str())) {
                 return Err("Rarity must be Normal, Magic, Rare or Unique".into());
+            }
+            for cls in &rule.classes {
+                if !POE2_CLASSES.contains(&cls.as_str()) {
+                    let needle = cls.to_ascii_lowercase();
+                    let stem = needle.trim_end_matches('s');
+                    let mut hints: Vec<&str> = POE2_CLASSES
+                        .iter()
+                        .copied()
+                        .filter(|c| {
+                            let cl = c.to_ascii_lowercase();
+                            cl.contains(stem) || needle.contains(cl.trim_end_matches('s'))
+                        })
+                        .collect();
+                    if stem == "shield" && !hints.contains(&"Targes") {
+                        hints.push("Targes");
+                    }
+                    let suggestion = if hints.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" Did you mean: {}?", hints.iter().map(|h| format!("\"{h}\"")).collect::<Vec<_>>().join(", "))
+                    };
+                    return Err(format!("Unknown PoE2 Class \"{cls}\".{suggestion}"));
+                }
             }
             rule.look.validate()?;
         }
@@ -2767,5 +2799,12 @@ mod tests {
         assert!(!res.parsed.twice_corrupted);
         assert!(res.conditions.iter().any(|c| c == "Rarity Magic"));
         assert!(res.conditions.iter().any(|c| c == "AreaLevel >= 65"));
+
+        let bad_shield = patch_settings(Settings::default(), json!({
+            "rules": { "add": [{ "name": "Bad shield", "action": "hide", "classes": ["Shields"] }] }
+        }));
+        let err = bad_shield.unwrap_err();
+        assert!(err.contains("Unknown PoE2 Class \"Shields\""));
+        assert!(err.contains("\"Tower Shields\"") && err.contains("\"Targes\"") && err.contains("\"Crest Shields\""));
     }
 }
