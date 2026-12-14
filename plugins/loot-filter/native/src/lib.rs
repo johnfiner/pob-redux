@@ -81,6 +81,7 @@ pub struct SsfMode {
     pub keep_runes: bool,
     pub keep_salvageable: bool,
     pub keep_league_mats: bool,
+    pub hide_chancing_bases: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -839,6 +840,9 @@ pub fn apply(source: &str, settings: &Settings) -> String {
             if keep {
                 shown = Some(true);
             }
+            if ssf.hide_chancing_bases && (block.group == "chancing" || block.group.starts_with("chancing->")) {
+                shown = Some(false);
+            }
         }
         if !settings.rare_bases.is_empty() {
             if let Some((kind, rank)) = rare_block_rank(&block.group, &block.tier) {
@@ -1126,16 +1130,17 @@ pub fn summarize_changes(source: &str, settings: &Settings) -> Vec<ChangeEntry> 
     }
     if settings.ssf.enabled {
         let ssf = &settings.ssf;
-        let mut keeps = Vec::new();
-        if ssf.keep_crafting_currency { keeps.push("Crafting currency"); }
-        if ssf.keep_runes { keeps.push("Runes"); }
-        if ssf.keep_salvageable { keeps.push("Salvageables"); }
-        if ssf.keep_league_mats { keeps.push("League crafting mats"); }
+        let mut parts = Vec::new();
+        if ssf.keep_crafting_currency { parts.push("Keep crafting currency"); }
+        if ssf.keep_runes { parts.push("Keep runes"); }
+        if ssf.keep_salvageable { parts.push("Keep salvageables"); }
+        if ssf.keep_league_mats { parts.push("Keep league crafting mats"); }
+        if ssf.hide_chancing_bases { parts.push("Hide chancing bases"); }
         out.push(ChangeEntry {
             id: "ssf".into(),
             category: "preset",
             label: "SSF Mode".into(),
-            detail: if keeps.is_empty() { "Enabled".into() } else { format!("Keeping: {}", keeps.join(", ")) },
+            detail: if parts.is_empty() { "Enabled".into() } else { parts.join(" · ") },
             reset_patch: json!({ "ssf": SsfMode::default() }),
         });
     }
@@ -1999,6 +2004,7 @@ fn loot_filter_schema() -> Value {
             "keep_runes": { "type": "boolean" },
             "keep_salvageable": { "type": "boolean" },
             "keep_league_mats": { "type": "boolean" },
+            "hide_chancing_bases": { "type": "boolean" },
         }, "additionalProperties": false },
         "tiers": { "type": "object", "additionalProperties": { "type": ["object", "null"], "properties": tier, "additionalProperties": false } },
         "rules": { "anyOf": [rules, { "type": "object", "properties": { "add": rules, "replace": rules, "remove": strings }, "additionalProperties": false }] },
@@ -2761,14 +2767,16 @@ mod tests {
         let res = test_item(&out, ROARING_STAFF, None);
         assert_eq!(res.action, "Hide");
 
-        // 4. SSF mode keeps crafting currency, runes, and salvageables visible
+        // 4. SSF mode keeps crafting currency, runes, and salvageables visible and can hide chancing bases
         let ssf_settings = patch_settings(Settings::default(), json!({
-            "ssf": { "enabled": true, "keep_crafting_currency": true, "keep_runes": true, "keep_salvageable": true, "keep_league_mats": true }
+            "ssf": { "enabled": true, "keep_crafting_currency": true, "keep_runes": true, "keep_salvageable": true, "keep_league_mats": true, "hide_chancing_bases": true }
         })).unwrap();
-        let out = apply(SAMPLE, &ssf_settings);
+        let with_chancing = format!("{SAMPLE}\nShow # $type->chancing $tier->chancea\n\tRarity Normal\n\tBaseType == \"Stellar Amulet\"\n");
+        let out = apply(&with_chancing, &ssf_settings);
         assert!(out.contains("Show # %H3 $type->currency $tier->e"));
         assert!(out.contains("Show # %H3 $type->sockets->general $tier->supplylow"));
         assert!(out.contains("Show # %D4 $type->endgame->salvagable $tier->quality2armorany"));
+        assert!(out.contains("Hide # $type->chancing $tier->chancea"));
 
         // 5. Changes summary and reset_patch round-trip
         let combined = patch_settings(hide_staves, json!({

@@ -27,9 +27,10 @@ immediately (and displays every active edit in the **Changes** view).
   `enabled`, `prioritize_selected`, `highlight_weapons`, `show_any_t4_t5`, `show_best_other_classes`,
   `hide_crafting_below_82`, `only_best_basetypes`, `hide_untiered_rares`, `hide_untiered_magics`.
 - “I'm playing SSF, keep crafting mats even on Very Strict”: set `ssf: {enabled: true,
-  keep_crafting_currency: true, keep_runes: true, keep_salvageable: true, keep_league_mats: true}`.
+  keep_crafting_currency: true, keep_runes: true, keep_salvageable: true, keep_league_mats: true,
+  hide_chancing_bases: true}`.
   This keeps self-crafting essentials visible (Transmutes, Augs, shards, Runes, salvageables,
-  essences/catalysts/omens) while higher strictness hides junk gear.
+  essences/catalysts/omens) and hides economy chancing bases while higher strictness hides junk gear.
 - “Hide all magic rings”: `rules: {add: [{name: "Hide magic rings", action: "hide", classes:
   ["Rings"], rarity: "Magic"}]}`. Use real English Class and BaseType names. Arrays are OR within
   one condition; separate conditions are AND. Rules run in list order, before NeverSink's blocks.

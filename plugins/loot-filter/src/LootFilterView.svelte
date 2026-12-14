@@ -81,6 +81,7 @@
     ["keep_runes", m.loot_filter_ssf_runes],
     ["keep_salvageable", m.loot_filter_ssf_salvageable],
     ["keep_league_mats", m.loot_filter_ssf_league_mats],
+    ["hide_chancing_bases", m.loot_filter_ssf_hide_chancing],
   ];
   const areaPresets: [number | null, string][] = [
     [null, "Auto"],
@@ -389,9 +390,9 @@
   function enableSsf(enabled: boolean) {
     if (!data) return;
     const current = data.settings.ssf;
-    const allOff = !current.keep_crafting_currency && !current.keep_runes && !current.keep_salvageable && !current.keep_league_mats;
+    const allOff = !current.keep_crafting_currency && !current.keep_runes && !current.keep_salvageable && !current.keep_league_mats && !current.hide_chancing_bases;
     const next: SsfMode = enabled && allOff
-      ? { enabled: true, keep_crafting_currency: true, keep_runes: true, keep_salvageable: true, keep_league_mats: true }
+      ? { enabled: true, keep_crafting_currency: true, keep_runes: true, keep_salvageable: true, keep_league_mats: true, hide_chancing_bases: true }
       : { ...current, enabled };
     void update({ ssf: next });
   }

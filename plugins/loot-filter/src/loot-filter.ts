@@ -37,6 +37,7 @@ export type SsfMode = {
   keep_runes: boolean;
   keep_salvageable: boolean;
   keep_league_mats: boolean;
+  hide_chancing_bases: boolean;
 };
 export type RareRank = "a" | "b" | "c" | "d" | "untiered" | "hide";
 export type RareBaseEntry = {

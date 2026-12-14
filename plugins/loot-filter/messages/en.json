@@ -204,6 +204,7 @@
   "loot_filter_ssf_runes": "Keep runes",
   "loot_filter_ssf_salvageable": "Keep salvageables",
   "loot_filter_ssf_league_mats": "Keep essences, catalysts & omens",
+  "loot_filter_ssf_hide_chancing": "Hide chancing bases",
   "loot_filter_endgame_presets": "Endgame presets",
   "loot_filter_endgame_presets_hint": "Auto-adjust endgame drops to your selected build weapons and armours.",
   "loot_filter_ep_prioritize": "Prioritize selected classes",

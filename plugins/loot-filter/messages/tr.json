@@ -204,6 +204,7 @@
   "loot_filter_ssf_runes": "Rünleri tut",
   "loot_filter_ssf_salvageable": "Geri dönüştürülebilirleri tut",
   "loot_filter_ssf_league_mats": "Özleri, katalizörleri ve kehanetleri tut",
+  "loot_filter_ssf_hide_chancing": "Şans küresi tabanlarını gizle",
   "loot_filter_endgame_presets": "Oyun sonu ön ayarları",
   "loot_filter_endgame_presets_hint": "Oyun sonu eşyalarını seçili build silah ve zırhlarına göre ayarla.",
   "loot_filter_ep_prioritize": "Seçili sınıflara öncelik ver",
